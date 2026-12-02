@@ -515,8 +515,12 @@ function server_status(array $s): string
     if (!(int) $s['last_seen']) {
         return 'pending';
     }
-    if (($s['power'] ?? '') === 'off') {
+    $power = (string) ($s['power'] ?? '');
+    if ($power === 'off') {
         return 'off';
+    }
+    if ($power === 'stop') {
+        return 'stopped';
     }
     $limit = (int) $s['interval_sec'] * 2.5 + 30;
     return (time() - (int) $s['last_seen']) > $limit ? 'down' : 'online';
@@ -555,6 +559,16 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
     if ($withKey) {
         $out['key'] = (string) $s['api_key'];
         $out['base'] = site_url();
+    }
+    if ($m && ($status === 'off' || $status === 'stopped')) {
+        $m['cpu'] = 0;
+        $m['load1'] = 0;
+        $m['load5'] = 0;
+        $m['load15'] = 0;
+        $m['mem_used'] = 0;
+        $m['swap_used'] = 0;
+        $m['disk_used'] = 0;
+        $m['uptime'] = 0;
     }
     if ($m) {
         $out['m'] = [

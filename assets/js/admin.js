@@ -85,7 +85,7 @@ $(function () {
     return (d0 ? d0 + 'd ' : '') + h + 'h ' + m + 'm ' + sec + 's';
   };
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
-  const AV = { online: 'Available', off: 'Powered off', down: 'Unreachable', pending: 'Waiting' };
+  const AV = { online: 'Available', off: 'Offline', stopped: 'Stopped', down: 'Unreachable', pending: 'Waiting' };
   const installCmd = (base, key) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=2" | sudo bash';
   const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
@@ -317,6 +317,7 @@ $(function () {
   function toneOf(s) {
     if (s.status === 'online') return 'var(--good)';
     if (s.status === 'down') return 'var(--bad)';
+    if (s.status === 'stopped') return 'var(--warn)';
     if (s.status === 'pending') return 'var(--ac)';
     return '#9a9aa3';
   }

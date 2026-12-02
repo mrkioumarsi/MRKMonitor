@@ -78,9 +78,13 @@ enabled_failed() {
     esac
   done
 }
-if [ "${1:-}" = "--poweroff" ]; then
+if [ "${1:-}" = "--poweroff" ] || [ "${1:-}" = "--stop" ]; then
   CURL_EXTRA=()
-  post '{"event":"poweroff"}' /var/lib/mrkmonitor/off.out || true
+  if [ "${1:-}" = "--stop" ]; then
+    post '{"event":"stop"}' /var/lib/mrkmonitor/stop.out || true
+  else
+    post '{"event":"poweroff"}' /var/lib/mrkmonitor/off.out || true
+  fi
   exit 0
 fi
 CURL_EXTRA=()

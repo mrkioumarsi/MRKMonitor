@@ -180,6 +180,9 @@ case "$1" in
     ;;
   --stop)
     systemctl stop mrkmonitor
+    if [ -x "$AGENT" ]; then
+      "$AGENT" --stop || true
+    fi
     echo "Stopped."
     show_status
     ;;

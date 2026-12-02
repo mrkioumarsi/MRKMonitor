@@ -67,9 +67,10 @@ if (!$sv) {
 if ($ts <= (int) $sv['ingest_ts']) {
     out(['error' => 'stale report'], 409);
 }
-if (($d['event'] ?? '') === 'poweroff') {
+$event = (string) ($d['event'] ?? '');
+if ($event === 'poweroff' || $event === 'stop') {
     try {
-        db()->prepare('UPDATE servers SET power = ?, last_seen = ?, ingest_ts = ? WHERE id = ?')->execute(['off', $now, $ts, (int) $sv['id']]);
+        db()->prepare('UPDATE servers SET power = ?, last_seen = ?, ingest_ts = ? WHERE id = ?')->execute([$event === 'stop' ? 'stop' : 'off', $now, $ts, (int) $sv['id']]);
     } catch (Throwable $e) {
         out(['error' => 'could not store the report'], 500);
     }

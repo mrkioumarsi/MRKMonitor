@@ -130,6 +130,13 @@ if ($a === 'detail') {
     $failRaw = (string) ($sv['failed'] ?? '');
     $row['services'] = $svcRaw !== '' ? (json_decode($svcRaw, true) ?: []) : ($m ? (json_decode((string) $m['services'], true) ?: []) : []);
     $row['failed'] = $failRaw !== '' ? (json_decode($failRaw, true) ?: []) : ($m ? (json_decode((string) $m['failed'], true) ?: []) : []);
+    if ($row['status'] === 'off' || $row['status'] === 'stopped') {
+        foreach ($points as $i => $p) {
+            $points[$i]['cpu'] = 0;
+            $points[$i]['mem'] = 0;
+            $points[$i]['load1'] = 0;
+        }
+    }
     $row['history'] = $points;
     out($row);
 }
