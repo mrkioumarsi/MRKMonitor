@@ -161,13 +161,15 @@ html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
 
 .srv {
     display: block;
+    position: relative;
     min-width: 0;
     max-width: 100%;
-    padding: 14px;
+    padding: 0;
     cursor: pointer;
     color: inherit;
     overflow: hidden
 }
+.srv .hit { display: block; color: inherit; padding-block: 14px; padding-inline: 14px 46px }
 .qr { width: 180px; margin: 8px 0 }
 .qr svg { width: 100%; height: auto; border-radius: 12px }
 
@@ -176,17 +178,25 @@ html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--off)); box-shadow: 0 0 8px var(--c, transparent) }
 .tag { margin-inline-start: auto; color: var(--c, var(--mut)); font-weight: 600; font-size: .8rem }
 .grip {
-    flex: none;
+    position: absolute;
+    z-index: 2;
+    top: 10px;
+    inset-inline-end: 8px;
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    margin: -6px -6px -6px 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
     color: var(--mut);
+    font: inherit;
     cursor: grab;
     touch-action: none;
     user-select: none;
-    -webkit-user-select: none
+    -webkit-user-select: none;
+    -webkit-touch-callout: none
 }
 .srv.hold { opacity: .72; outline: 2px solid var(--ac) }
 body.sorting { user-select: none }
@@ -449,5 +459,5 @@ html[data-theme=dark] .add-sheet button.btn.add-save {
     .cards { grid-template-columns: 1fr }
     html, body, .shell, .content, .cards, .srv { max-width: 100% }
     html, body { overflow-x: hidden }
-    .srv { padding: 12px }
+    .srv .hit { padding-block: 12px; padding-inline: 12px 44px }
 }

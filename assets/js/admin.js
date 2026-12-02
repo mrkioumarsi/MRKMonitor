@@ -359,7 +359,7 @@ $(function () {
     return bits.join(' · ');
   }
   function cardShell(s) {
-    return '<a class="glass srv" data-id="' + s.id + '" href="server.php?id=' + s.id + '"><h3><span class="dot"></span><span class="name"></span><span class="tag"></span><span class="grip" role="button" aria-label="Reorder"><i class="fa-solid fa-ellipsis-vertical"></i></span></h3><div class="host"></div><div class="empty wait">Waiting for the first report</div><div class="gauges" hidden>' + gaugeBox('cpu', 'fa-microchip', 'CPU') + gaugeBox('mem', 'fa-memory', 'RAM') + gaugeBox('disk', 'fa-hard-drive', 'Disk') + '</div></a>';
+    return '<article class="glass srv" data-id="' + s.id + '"><a class="hit" draggable="false" href="server.php?id=' + s.id + '"><h3><span class="dot"></span><span class="name"></span><span class="tag"></span></h3><div class="host"></div><div class="empty wait">Waiting for the first report</div><div class="gauges" hidden>' + gaugeBox('cpu', 'fa-microchip', 'CPU') + gaugeBox('mem', 'fa-memory', 'RAM') + gaugeBox('disk', 'fa-hard-drive', 'Disk') + '</div></a><button class="grip" type="button" draggable="false" aria-label="Reorder"><i class="fa-solid fa-ellipsis-vertical"></i></button></article>';
   }
   function fillCard($a, s, animate) {
     $a.css('--c', toneOf(s));
@@ -430,67 +430,63 @@ $(function () {
   }
 
   let drag = null;
-  let holdTimer = 0;
-  let suppressClick = false;
   function saveOrder() {
     const ids = $('#cards .srv').map(function () { return $(this).data('id'); }).get().join(',');
     if (!ids) { orderHold = false; return; }
     api({ action: 'order', ids: ids }).always(() => { orderHold = false; });
   }
   function placeCard(x, y, card) {
-    const nodes = [...card.parentNode.children].filter(el => el.classList.contains('srv') && el !== card);
-    let before = null;
-    for (const el of nodes) {
+    const parent = card.parentNode;
+    const others = [...parent.querySelectorAll('.srv')].filter(el => el !== card);
+    let closest = null;
+    let best = Infinity;
+    others.forEach(el => {
       const r = el.getBoundingClientRect();
-      const cy = r.top + r.height / 2;
-      const cx = r.left + r.width / 2;
-      if (y < cy - 6 || (y < r.bottom && y > r.top && x < cx)) { before = el; break; }
-    }
-    if (before) card.parentNode.insertBefore(card, before);
-    else card.parentNode.appendChild(card);
+      const dx = x - (r.left + r.width / 2);
+      const dy = y - (r.top + r.height / 2);
+      const d = dx * dx + dy * dy;
+      if (d < best) { best = d; closest = el; }
+    });
+    if (!closest) return;
+    const r = closest.getBoundingClientRect();
+    const after = y > r.top + r.height / 2 || (Math.abs(y - (r.top + r.height / 2)) < r.height * 0.3 && x > r.left + r.width / 2);
+    parent.insertBefore(card, after ? closest.nextElementSibling : closest);
   }
-  $(document).on('pointerdown', '.grip', function (e) {
-    if (e.button != null && e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const card = $(this).closest('.srv')[0];
-    const grip = this;
-    drag = { x: e.clientX, y: e.clientY, id: e.pointerId, card: card, on: false };
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      if (!drag || drag.card !== card) return;
-      drag.on = true;
-      orderHold = true;
-      $('body').addClass('sorting');
-      $(card).addClass('hold');
-      try { grip.setPointerCapture(e.pointerId); } catch (err) {}
-    }, 320);
-  });
-  $(document).on('pointermove', function (e) {
+  function endDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.on) {
-      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) { clearTimeout(holdTimer); drag = null; }
-      return;
-    }
-    e.preventDefault();
-    placeCard(e.clientX, e.clientY, drag.card);
-  });
-  $(document).on('pointerup pointercancel', function (e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    clearTimeout(holdTimer);
-    const moved = drag.on;
+    const moved = drag.moved;
+    drag.card.classList.remove('hold');
+    document.body.classList.remove('sorting');
     drag = null;
-    $('body').removeClass('sorting');
-    $('.srv.hold').removeClass('hold');
-    if (moved) { suppressClick = true; saveOrder(); }
-  });
-  $(document).on('click', '.grip', function (e) { e.preventDefault(); e.stopPropagation(); });
-  $(document).on('click', 'a.srv', function (e) {
-    if (!suppressClick) return;
+    if (moved) saveOrder();
+    else orderHold = false;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    const grip = e.target.closest && e.target.closest('.grip');
+    if (!grip || (e.button && e.button !== 0)) return;
+    const card = grip.closest('.srv');
+    if (!card) return;
     e.preventDefault();
-    suppressClick = false;
+    try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+    drag = { id: e.pointerId, card: card, x: e.clientX, y: e.clientY, moved: false };
+    orderHold = true;
+    document.body.classList.add('sorting');
+    card.classList.add('hold');
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
+    if (drag.moved) placeCard(e.clientX, e.clientY, drag.card);
+  }, { passive: false });
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.grip')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest && e.target.closest('.grip')) e.preventDefault();
   });
-  $(document).on('contextmenu', '.grip', function (e) { e.preventDefault(); });
 
   let addWatch = 0;
   function stopAddWatch() {
