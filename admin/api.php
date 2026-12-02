@@ -158,7 +158,15 @@ if ($a === 'delete') {
 }
 
 if ($a === 'settings') {
-    out(['ok' => 1, 'row' => settings_all(), 'totp' => (int) $admin['totp_on'] === 1, 'user' => (string) $admin['username'], 'zones' => tz_choices()]);
+    out([
+        'ok' => 1,
+        'row' => settings_all(),
+        'totp' => (int) $admin['totp_on'] === 1,
+        'user' => (string) $admin['username'],
+        'zones' => tz_choices(),
+        'logo' => brand_href('logo'),
+        'favicon' => brand_href('favicon'),
+    ]);
 }
 
 if ($a === 'save') {
@@ -173,6 +181,34 @@ if ($a === 'save') {
             'short_name' => substr(trim((string) ($_POST['short_name'] ?? '')), 0, 20) ?: 'Monitor',
             'theme_color' => $color,
         ];
+        $changed = false;
+        foreach (['app_icon' => 'brand', 'favicon' => 'favicon'] as $field => $base) {
+            if (empty($_FILES[$field]) || (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if ((int) $_FILES[$field]['error'] !== UPLOAD_ERR_OK || (int) $_FILES[$field]['size'] > 2 * 1024 * 1024) {
+                out(['error' => 'Use a PNG, JPG, or WebP image under 2 MB'], 400);
+            }
+            $tmp = (string) $_FILES[$field]['tmp_name'];
+            $dir = ROOT . '/uploads';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            if ($base === 'favicon') {
+                $ok = mrk_square_png($tmp, $dir . '/favicon.png', 64);
+            } else {
+                $ok = mrk_square_png($tmp, $dir . '/brand-180.png', 180)
+                    && mrk_square_png($tmp, $dir . '/brand-192.png', 192)
+                    && mrk_square_png($tmp, $dir . '/brand-512.png', 512);
+            }
+            if (!$ok) {
+                out(['error' => 'Use a PNG, JPG, or WebP image under 2 MB'], 400);
+            }
+            $changed = true;
+        }
+        if ($changed) {
+            $sets['icon_v'] = (string) time();
+        }
     } elseif ($part === 'general') {
         $tz = (string) ($_POST['tz'] ?? '');
         if (!in_array($tz, timezone_identifiers_list(), true)) {

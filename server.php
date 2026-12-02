@@ -40,20 +40,20 @@ $cfg = [
 <meta name="apple-mobile-web-app-title" content="<?= e($pwaName) ?>">
 <title><?= e($pwaName) ?></title>
 <link rel="manifest" href="manifest.php">
-<link rel="icon" href="assets/icon.svg">
-<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="icon" href="<?= e(brand_href('favicon')) ?>">
+<link rel="apple-touch-icon" href="<?= e(brand_href('touch')) ?>">
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=7">
-<link rel="stylesheet" href="assets/css/admin.css?v=7">
+<link rel="stylesheet" href="assets/css/app.css?v=9">
+<link rel="stylesheet" href="assets/css/admin.css?v=9">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="assets/js/admin.js?v=7" defer></script>
+<script src="assets/js/admin.js?v=9" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <div class="shell">
   <aside class="side glass" id="menu-panel">
-    <div class="brand"><img src="assets/icon.svg" alt=""><b><?= e($brand) ?></b></div>
+    <div class="brand"><img src="<?= e(brand_href('logo')) ?>" alt=""><b><?= e($brand) ?></b></div>
     <nav id="nav" aria-label="Sections">
       <a class="btn" href="./"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></a>
       <a class="btn on" href="server.php?id=<?= $id ?>"><i class="fa-solid fa-server"></i><span>Server</span></a>

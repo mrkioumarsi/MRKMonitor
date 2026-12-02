@@ -286,6 +286,58 @@ function tz_choices(): array
     }, $rows);
 }
 
+function brand_href(string $kind): string
+{
+    $v = rawurlencode((string) (settings_all()['icon_v'] ?? '1'));
+    $pick = [
+        'logo' => ['uploads/brand-192.png', 'assets/icon.svg'],
+        'favicon' => ['uploads/favicon.png', 'assets/icon.svg'],
+        'touch' => ['uploads/brand-180.png', 'assets/icon-180.png'],
+        '192' => ['uploads/brand-192.png', 'assets/icon-192.png'],
+        '512' => ['uploads/brand-512.png', 'assets/icon-512.png'],
+    ];
+    foreach ($pick[$kind] ?? $pick['logo'] as $rel) {
+        if (is_file(ROOT . '/' . $rel)) {
+            return $rel . '?v=' . $v;
+        }
+    }
+    return 'assets/icon.svg?v=' . $v;
+}
+
+function mrk_square_png(string $tmp, string $dest, int $size): bool
+{
+    if (!function_exists('imagecreatetruecolor')) {
+        return false;
+    }
+    $info = @getimagesize($tmp);
+    if (!$info) {
+        return false;
+    }
+    $src = match ((int) $info[2]) {
+        IMAGETYPE_PNG => @imagecreatefrompng($tmp),
+        IMAGETYPE_JPEG => @imagecreatefromjpeg($tmp),
+        IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmp) : false,
+        IMAGETYPE_GIF => @imagecreatefromgif($tmp),
+        default => false,
+    };
+    if (!$src) {
+        return false;
+    }
+    $w = imagesx($src);
+    $h = imagesy($src);
+    $side = min($w, $h);
+    $out = imagecreatetruecolor($size, $size);
+    imagealphablending($out, false);
+    imagesavealpha($out, true);
+    $clear = imagecolorallocatealpha($out, 0, 0, 0, 127);
+    imagefilledrectangle($out, 0, 0, $size, $size, $clear);
+    imagecopyresampled($out, $src, 0, 0, (int) (($w - $side) / 2), (int) (($h - $side) / 2), $size, $size, $side, $side);
+    $ok = imagepng($out, $dest);
+    imagedestroy($src);
+    imagedestroy($out);
+    return $ok;
+}
+
 function site_url(): string
 {
     $scheme = request_is_https() ? 'https' : 'http';

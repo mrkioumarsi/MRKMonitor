@@ -41,13 +41,18 @@ $(function () {
     return 'Too many attempts. Try again in ' + n + ' ' + (n === 1 ? one : many) + '.';
   }
   function api(data, opt) {
-    return $.ajax({
+    const req = {
       url: 'admin/api.php',
       method: 'POST',
       data: data,
       headers: { 'X-CSRF': cfg.csrf },
       dataType: 'json'
-    }).fail(x => {
+    };
+    if (opt && opt.file) {
+      req.processData = false;
+      req.contentType = false;
+    }
+    return $.ajax(req).fail(x => {
       if (opt && opt.quiet) return;
       const r = x.responseJSON || {};
       let msg = errs[r.error] || r.error || 'Error';
@@ -248,17 +253,51 @@ $(function () {
     $('#actions').empty();
     if (on) $('#actions').append($('<button class="btn pri" type="button" id="add">').html('<i class="fa-solid fa-plus"></i> Add server'));
   }
-  function card(s) {
+  function toneOf(s) {
+    return s.health === 'good' ? 'var(--good)' : s.health === 'warning' ? 'var(--warn)' : s.health === 'critical' ? 'var(--bad)' : s.health === 'pending' ? 'var(--ac)' : 'var(--off)';
+  }
+  function arcOf(p) {
+    const c = 2 * Math.PI * 40;
+    const arc = c * 0.7;
+    const val = arc * Math.max(0, Math.min(100, +p || 0)) / 100;
+    return val + ' ' + (c - val);
+  }
+  function gaugeBox(key, icon, label) {
+    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><small>—</small></div>';
+  }
+  function setGauge($g, pct, usage) {
+    const p = Math.max(0, Math.min(100, +pct || 0));
+    $g.find('.val').css('stroke-dasharray', arcOf(p)).attr('data-hot', p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok');
+    $g.find('small').text(usage);
+  }
+  function metaLine(s) {
+    const bits = [s.ip || ''];
+    if (s.last_seen) bits.push(ago(s.last_seen));
+    if (s.os_family || s.os) bits.push(s.os_family || s.os);
+    if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
+    return bits.map(esc).join(' · ');
+  }
+  function cardShell(s) {
+    return '<a class="glass srv" data-id="' + s.id + '" href="server.php?id=' + s.id + '"><h3><span class="dot"></span><span class="name"></span><span class="tag"></span></h3><div class="host"></div><div class="empty wait">Waiting for the first report</div><div class="gauges" hidden>' + gaugeBox('cpu', 'fa-microchip', 'CPU') + gaugeBox('mem', 'fa-memory', 'RAM') + gaugeBox('disk', 'fa-hard-drive', 'Disk') + '</div></a>';
+  }
+  function fillCard($a, s, animate) {
+    $a.css('--c', toneOf(s));
+    $a.find('.name').text(s.host || s.name);
+    $a.find('.tag').text(HL[s.health] || '');
+    $a.find('.host').html(metaLine(s));
     const m = s.m;
-    const color = s.health === 'good' ? 'var(--good)' : s.health === 'warning' ? 'var(--warn)' : s.health === 'critical' ? 'var(--bad)' : s.health === 'pending' ? 'var(--ac)' : 'var(--off)';
-    let body = '<div class="empty">Waiting for the first report</div>';
-    if (m) {
-      body = bar('CPU', Math.round(m.cpu))
-        + bar('Memory', pc(m.mem_used, m.mem_total), fb(m.mem_used) + ' / ' + fb(m.mem_total))
-        + bar('Disk', pc(m.disk_used, m.disk_total))
-        + '<div class="meta"><span>Load ' + (+m.load1).toFixed(2) + '</span><span>' + ago(s.last_seen) + '</span></div>';
-    }
-    return '<a class="glass srv" href="server.php?id=' + s.id + '" style="--c:' + color + '"><h3><span class="dot"></span>' + esc(s.host || s.name) + '<span class="tag">' + esc(HL[s.health] || '') + '</span></h3><div class="host">' + esc(s.ip) + ' · ' + esc(s.os_family || '') + '</div>' + body + '</a>';
+    $a.find('.wait').prop('hidden', !!m);
+    $a.find('.gauges').prop('hidden', !m);
+    if (!m) return;
+    const apply = () => {
+      const memp = pc(m.mem_used, m.mem_total);
+      const diskp = pc(m.disk_used, m.disk_total);
+      setGauge($a.find('[data-k=cpu]'), m.cpu, Math.round(m.cpu) + '%');
+      setGauge($a.find('[data-k=mem]'), memp, Math.round(memp) + '%');
+      setGauge($a.find('[data-k=disk]'), diskp, Math.round(diskp) + '%');
+    };
+    if (animate) requestAnimationFrame(() => requestAnimationFrame(apply));
+    else apply();
   }
   function stat(tone, icon, label, n) {
     return '<div class="glass pad stat ' + tone + '"><span class="ic"><i class="fa-solid ' + icon + '"></i></span><span><small>' + label + '</small><b>' + n + '</b></span></div>';
@@ -273,8 +312,26 @@ $(function () {
       + stat('off', 'fa-plug-circle-xmark', 'Offline', c.offline || 0)
       + stat('wait', 'fa-hourglass-half', 'Pending', c.pending || 0)
       + '</div>';
-    const cards = (r.servers && r.servers.length) ? r.servers.map(card).join('') : '<div class="glass pad empty">No servers yet.</div>';
-    $('#main').html(stats + '<div class="cards">' + cards + '</div>');
+    let $cards = $('#cards');
+    if (!$('#stats').length) $('#main').html('<div id="stats"></div><div class="cards" id="cards"></div>');
+    $('#stats').html(stats);
+    $cards = $('#cards');
+    const list = r.servers || [];
+    if (!list.length) {
+      $cards.html('<div class="glass pad empty">No servers yet.</div>');
+      return;
+    }
+    $cards.find('.empty').remove();
+    const keep = {};
+    list.forEach(s => {
+      keep[s.id] = 1;
+      let $a = $cards.find('.srv[data-id="' + s.id + '"]');
+      const fresh = !$a.length;
+      if (fresh) $a = $(cardShell(s));
+      fillCard($a, s, fresh);
+      $cards.append($a);
+    });
+    $cards.find('.srv').each(function () { if (!keep[$(this).data('id')]) $(this).remove(); });
   }
 
   function addBox() {
@@ -321,10 +378,15 @@ $(function () {
         $f.append($('<button class="btn pri" type="submit">').text('Save'));
         $f.on('submit', function (e) {
           e.preventDefault();
-          api($(this).serialize() + '&action=save&part=' + id).done(res => {
-            toast('Saved');
-            if (res.reload) location.reload();
-          });
+          const done = res => { toast('Saved'); if (res.reload) location.reload(); };
+          if (id === 'pwa') {
+            const fd = new FormData(this);
+            fd.append('action', 'save');
+            fd.append('part', 'pwa');
+            api(fd, { file: true }).done(done);
+            return;
+          }
+          api($(this).serialize() + '&action=save&part=' + id).done(done);
         });
         return $f;
       };
@@ -333,8 +395,7 @@ $(function () {
       const $extra = $('<div>');
       const $input = $('<input type="checkbox">').prop('checked', saved).attr('aria-label', 'Google Authenticator');
       const $totp = $('<form class="glass pad part">').append(
-        $('<h2>').text('Google Authenticator'),
-        $('<label class="sw">').append($input, $('<i>'), $('<span>').text('Google Authenticator')),
+        $('<div class="titleline">').append($('<label class="sw">').append($input, $('<i>')), $('<h2>').text('Google Authenticator')),
         $hint,
         $extra
       );
@@ -384,7 +445,9 @@ $(function () {
         form('pwa', 'App', [
           field('app_name', 'App name', row.app_name || 'MRKMonitor'),
           field('short_name', 'Short name', row.short_name || 'Monitor'),
-          field('theme_color', 'Color', row.theme_color || '#6c5ce7').find('input').attr('type', 'color').end()
+          field('theme_color', 'Color', row.theme_color || '#6c5ce7').find('input').attr('type', 'color').end(),
+          $('<label class="f">').append($('<span>').text('App icon'), $('<img class="pick" alt="">').attr('src', r.logo || 'assets/icon.svg'), $('<input type="file" name="app_icon" accept="image/png,image/jpeg,image/webp">')),
+          $('<label class="f">').append($('<span>').text('Favicon'), $('<img class="pick" alt="">').attr('src', r.favicon || 'assets/icon.svg'), $('<input type="file" name="favicon" accept="image/png,image/jpeg,image/webp">'))
         ]),
         form('general', 'Timezone', [$('<select name="tz">').append((r.zones || []).map(z => $('<option>').val(z.id).text(z.label).prop('selected', z.id === (row.tz || 'UTC'))))]),
         $totp,
@@ -397,16 +460,21 @@ $(function () {
   function updateCard() {
     const $vers = $('<div class="vers">');
     const $btn = $('<button class="btn pri" type="button">').text('Update');
-    const $again = $('<button class="btn" type="button">').text('Reinstall current version');
+    const $again = $('<button class="btn" type="button">').text('Reinstall');
     const paint = r => {
       const cur = r.current || '—';
       const next = r.latest || '—';
-      $vers.empty().append(
-        $('<div>').append($('<small>').text('Current version'), $('<b>').text(cur)),
-        r.update ? $('<span class="go" title="Update available">').append($('<i class="fa-solid fa-arrow-right">')) : $('<span class="go off">').append($('<i class="fa-solid fa-check">')),
-        $('<div>').append($('<small>').text(r.update ? 'Update version' : 'Latest version'), $('<b>').text(next))
-      );
-      $btn.text(r.update ? 'Update' : 'Up to date');
+      $vers.empty();
+      if (r.update) {
+        $vers.append(
+          $('<div>').append($('<small>').text('Current'), $('<b>').text(cur)),
+          $('<span class="go">').append($('<i class="fa-solid fa-arrow-right">')),
+          $('<div>').append($('<small>').text('Update'), $('<b>').text(next))
+        );
+      } else {
+        $vers.append($('<div>').append($('<small>').text('Version'), $('<b>').text(cur)));
+      }
+      $btn.prop('hidden', !r.update);
     };
     const run = (op, $b, busy, doneText) => {
       $btn.add($again).prop('disabled', true);
@@ -417,16 +485,16 @@ $(function () {
         if (r.updated) setTimeout(() => location.reload(), 800);
       }).always(() => {
         $btn.add($again).prop('disabled', false);
-        $again.text('Reinstall current version');
+        $btn.text('Update');
+        $again.text('Reinstall');
       });
     };
     api({ action: 'update', op: 'check' }, { quiet: true }).done(paint).fail(() => $vers.empty().append($('<p class="muted">').text('Could not read the GitHub release')));
     $btn.on('click', () => run('apply', $btn, 'Updating…', 'Updated'));
     $again.on('click', () => run('reinstall', $again, 'Reinstalling…', 'Current version reinstalled'));
     return $('<form class="glass pad part">').on('submit', e => e.preventDefault()).append(
-      $('<h2>').text('Update from GitHub'),
+      $('<h2>').text('Update'),
       $vers,
-      $('<p class="muted">').text('Database settings, the uploads folder, and the root htaccess file stay in place.'),
       $('<div class="btns">').append($btn, $again)
     );
   }

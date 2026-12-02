@@ -2,7 +2,7 @@
     display: grid;
     grid-template-columns: 230px minmax(0, 1fr);
     gap: 20px;
-    max-width: 1560px;
+    max-width: 1760px;
     margin: 0 auto;
     padding: 20px
 }
@@ -24,17 +24,20 @@
 #nav, .foot { display: grid; gap: 6px }
 .foot { border-top: 1px solid var(--bd); padding-top: 12px }
 
-.side .btn {
+.side .btn:not(.pri):not(.red) {
     justify-content: flex-start;
     gap: 10px;
     width: 100%;
     min-width: 0;
-    border-color: transparent;
+    min-height: 56px;
+    padding: 16px 16px;
+    border: 0;
     background: transparent;
+    box-shadow: none;
     backdrop-filter: none
 }
 
-.side .btn:hover { background: var(--card); transform: none }
+.side .btn:not(.pri):not(.red):hover { background: var(--card); transform: none }
 .side .btn i { width: 18px; text-align: center }
 .side #nav .on { background: linear-gradient(135deg, var(--ac), var(--ac2)); color: #fff }
 
@@ -52,7 +55,7 @@
 
 .stats, .cards { display: grid; gap: 12px }
 .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px }
-.cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) }
+.cards { grid-template-columns: 1fr }
 
 .stat { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 16px 18px }
 .stat > span:last-child { min-width: 0 }
@@ -81,6 +84,49 @@
 @container panel (min-width: 1100px) {
     .stats { grid-template-columns: repeat(6, minmax(0, 1fr)) }
 }
+@container panel (min-width: 1320px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+.part > select { display: block; margin-bottom: 6px }
+.part > .btn { margin-top: 22px }
+.titleline { display: flex; align-items: center; gap: 12px }
+.titleline h2 { margin: 0 }
+.titleline .sw { margin: 0 }
+.pick { width: 48px; height: 48px; border-radius: 12px; object-fit: cover; display: block; margin: 6px 0 }
+.gauges { display: flex; justify-content: center; align-items: flex-start; gap: 28px; margin-top: 16px }
+.gauge { position: relative; width: 128px; flex: 0 0 128px; text-align: center }
+.gauge svg { width: 100%; height: auto; display: block }
+.gauge circle {
+    fill: none;
+    stroke-width: 8;
+    stroke-linecap: round;
+    transform-origin: 50px 50px;
+    transform: rotate(144deg)
+}
+.gauge .track { stroke: rgba(127, 127, 140, .28); stroke-dasharray: 175.93 251.33 }
+.gauge .val {
+    stroke: var(--good);
+    transition: stroke-dasharray 1.15s cubic-bezier(.22, 1, .36, 1), stroke .6s ease
+}
+.gauge .val[data-hot=warn] { stroke: var(--warn) }
+.gauge .val[data-hot=bad] { stroke: var(--bad) }
+.gauge .mid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 18%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    pointer-events: none;
+    font-size: .78rem;
+    font-weight: 700
+}
+.gauge .mid i { font-size: .95rem; color: var(--ac) }
+.gauge small { display: block; margin-top: 6px; color: var(--tx); font-size: .85rem; font-weight: 700 }
 
 .srv {
     display: block;
@@ -200,20 +246,20 @@ canvas.spark { width: 100%; height: 120px; background: var(--bg1); border-radius
     .menu-fab {
         left: 18px;
         right: auto;
-        border: 2px solid transparent;
-        background:
-            linear-gradient(var(--card), var(--card)) padding-box,
-            linear-gradient(135deg, var(--ac), var(--ac2)) border-box;
-        color: var(--tx);
+        border: 0;
+        color: #fff;
+        background: linear-gradient(135deg, var(--ac), var(--ac2));
         flex-direction: column;
         gap: 5px
     }
     .add-fab {
         left: 80px;
         right: auto;
-        border: 0;
-        color: #fff;
-        background: linear-gradient(135deg, var(--ac), var(--ac2));
+        border: 2px solid transparent;
+        color: var(--tx);
+        background:
+            linear-gradient(var(--card), var(--card)) padding-box,
+            linear-gradient(135deg, var(--ac), var(--ac2)) border-box;
         font-size: 1.2rem
     }
     body:not(.has-add) .add-fab { display: none }

@@ -9,11 +9,12 @@ $base = app_base();
 $color = $s['theme_color'] ?? '#6c5ce7';
 $name = ($s['app_name'] ?? '') ?: 'MRKMonitor';
 $short = ($s['short_name'] ?? '') ?: 'Monitor';
-$bust = '2';
+$icon192 = brand_href('192');
+$icon512 = brand_href('512');
 $icons = [
-    ['src' => $base . '/assets/icon-192.png?v=' . $bust, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
-    ['src' => $base . '/assets/icon-512.png?v=' . $bust, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
-    ['src' => $base . '/assets/icon-512.png?v=' . $bust, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+    ['src' => $base . '/' . $icon192, 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+    ['src' => $base . '/' . $icon512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+    ['src' => $base . '/' . $icon512, 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
 ];
 
 header('Content-Type: application/manifest+json; charset=utf-8');
