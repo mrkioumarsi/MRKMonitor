@@ -67,6 +67,14 @@ if (!$sv) {
 if ($ts <= (int) $sv['ingest_ts']) {
     out(['error' => 'stale report'], 409);
 }
+if (($d['event'] ?? '') === 'poweroff') {
+    try {
+        db()->prepare('UPDATE servers SET power = ?, last_seen = ?, ingest_ts = ? WHERE id = ?')->execute(['off', $now, $ts, (int) $sv['id']]);
+    } catch (Throwable $e) {
+        out(['error' => 'could not store the report'], 500);
+    }
+    out(['ok' => 1, 'interval' => 2]);
+}
 $gap = 1;
 if ((int) $sv['last_seen'] > 0 && ($now - (int) $sv['last_seen']) < $gap) {
     db()->prepare('UPDATE servers SET ingest_ts = ? WHERE id = ?')->execute([$ts, (int) $sv['id']]);
@@ -98,29 +106,32 @@ $uptime = (int) $num($d['uptime'] ?? 0, 0, 20 * 365 * 86400);
 $unit = static function (string $name): bool {
     return (bool) preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $name);
 };
-$services = array_values(array_filter(array_map('strval', is_array($d['services'] ?? null) ? $d['services'] : []), $unit));
-$failed = array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : []), $unit));
+$hasSvc = array_key_exists('services', $d) || array_key_exists('failed', $d);
+$services = $hasSvc ? array_values(array_filter(array_map('strval', is_array($d['services'] ?? null) ? $d['services'] : []), $unit)) : [];
+$failed = $hasSvc ? array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : []), $unit)) : [];
 $services = array_slice($services, 0, 400);
 $failed = array_slice($failed, 0, 100);
+$svcN = $hasSvc ? count($services) : (int) $num($d['svc_running'] ?? 0, 0, 400);
+$failN = $hasSvc ? count($failed) : (int) $num($d['svc_failed'] ?? 0, 0, 100);
 try {
 $sid = (int) $sv['id'];
-$svcJson = json_encode($services, JSON_UNESCAPED_UNICODE);
-$failJson = json_encode($failed, JSON_UNESCAPED_UNICODE);
 db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     ->execute([
         $sid, $now, $cpu, $load1, $load5, $load15, $cores,
         $memTotal, $memUsed, $swapTotal, $swapUsed, $diskTotal, $diskUsed,
-        $uptime, count($services), count($failed), '[]', '[]',
+        $uptime, $svcN, $failN, '[]', '[]',
     ]);
 $live = !empty($d['live']) ? ', interval_sec = 2' : '';
-db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, services = ?, failed = ?' . $live . ' WHERE id = ?')->execute([
-    $now,
-    $ts,
-    substr((string) ($d['os'] ?? ''), 0, 120),
-    $svcJson,
-    $failJson,
-    $sid,
-]);
+$sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, power = ?' . $live;
+$args = [$now, $ts, substr((string) ($d['os'] ?? ''), 0, 120), 'on'];
+if ($hasSvc) {
+    $sql .= ', services = ?, failed = ?';
+    $args[] = json_encode($services, JSON_UNESCAPED_UNICODE);
+    $args[] = json_encode($failed, JSON_UNESCAPED_UNICODE);
+}
+$sql .= ' WHERE id = ?';
+$args[] = $sid;
+db()->prepare($sql)->execute($args);
 if (random_int(1, 50) === 1) {
     db()->prepare('DELETE FROM metrics WHERE ts < ?')->execute([$now - 7 * 86400]);
 }

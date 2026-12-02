@@ -85,7 +85,7 @@ $(function () {
     return (d0 ? d0 + 'd ' : '') + h + 'h ' + m + 'm ' + sec + 's';
   };
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
-  const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
+  const AV = { online: 'Available', off: 'Powered off', down: 'Unreachable', pending: 'Waiting' };
   const installCmd = (base, key) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=2" | sudo bash';
   const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
@@ -246,7 +246,7 @@ $(function () {
     }
     const m = s.m;
     $('#title, #shost').text(s.host || s.name);
-    $('#shealth').text(HL[s.health] || '');
+    $('#shealth').text(AV[s.status] || '').css('color', toneOf(s));
     $('#shostline').text([s.ip, s.os_family || '', s.os || ''].filter(Boolean).join(' · '));
     $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
@@ -264,7 +264,7 @@ $(function () {
       $('#m-diskq').text(fb(m.disk_used) + ' / ' + fb(m.disk_total));
       $('#m-load').text((+m.load1).toFixed(2) + ' ' + (+m.load5).toFixed(2) + ' ' + (+m.load15).toFixed(2));
       $('#m-cores').text(m.cores + ' cores');
-      $('#m-up').data({ base: m.uptime, seen: s.last_seen }).text(uptime(m.uptime, s.last_seen));
+      $('#m-up').data({ base: m.uptime, seen: s.last_seen, st: s.status }).text(uptime(m.uptime, s.status === 'online' ? s.last_seen : 0));
       $('#m-svc-n').text((s.services || []).length);
       $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
       spark($('#c1')[0], s.history, 'cpu', '#6c5ce7');
@@ -276,11 +276,11 @@ $(function () {
   setInterval(() => {
     $('#cards .srv').each(function () {
       const $a = $(this);
-      if ($a.data('up') == null || $a.data('up') === '') return;
-      $a.find('.host').text('up ' + uptime($a.data('up'), $a.data('seen')) + ' · load ' + $a.data('load'));
+      if ($a.data('st') !== 'online' || $a.data('up') == null || $a.data('up') === '') return;
+      $a.find('.host').text('Up ' + uptime($a.data('up'), $a.data('seen')) + ' · Load ' + $a.data('load'));
     });
     const $up = $('#m-up');
-    if ($up.length && $up.data('base') != null) $up.text(uptime($up.data('base'), $up.data('seen')));
+    if ($up.length && $up.data('st') === 'online' && $up.data('base') != null) $up.text(uptime($up.data('base'), $up.data('seen')));
   }, 1000);
 
   if (cfg.page === 'server') {
@@ -314,7 +314,10 @@ $(function () {
     if (on) $('#actions').append($('<button class="btn pri" type="button" id="add">').html('<i class="fa-solid fa-plus"></i> Add server'));
   }
   function toneOf(s) {
-    return s.health === 'good' ? 'var(--good)' : s.health === 'warning' ? 'var(--warn)' : s.health === 'critical' ? 'var(--bad)' : s.health === 'pending' ? 'var(--ac)' : 'var(--off)';
+    if (s.status === 'online') return 'var(--good)';
+    if (s.status === 'down') return 'var(--bad)';
+    if (s.status === 'pending') return 'var(--ac)';
+    return '#9a9aa3';
   }
   function arcOf(p) {
     const c = 2 * Math.PI * 40;
@@ -350,8 +353,8 @@ $(function () {
   }
   function metaLine(s) {
     const bits = [];
-    if (s.m) bits.push('up ' + uptime(s.m.uptime, s.last_seen));
-    if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
+    if (s.m) bits.push('Up ' + uptime(s.m.uptime, s.status === 'online' ? s.last_seen : 0));
+    if (s.m) bits.push('Load ' + (+s.m.load1).toFixed(2));
     return bits.join(' · ');
   }
   function cardShell(s) {
@@ -360,9 +363,10 @@ $(function () {
   function fillCard($a, s, animate) {
     $a.css('--c', toneOf(s));
     $a.find('.name').text(s.host || s.name);
-    $a.find('.tag').text(HL[s.health] || '');
+    $a.find('.tag').text(AV[s.status] || 'Waiting');
     $a.find('.host').text(metaLine(s));
-    if (s.m) $a.data({ up: s.m.uptime, seen: s.last_seen, load: (+s.m.load1).toFixed(2) });
+    if (s.m) $a.data({ up: s.m.uptime, seen: s.last_seen, load: (+s.m.load1).toFixed(2), st: s.status });
+    else $a.removeData('up');
     const m = s.m;
     $a.find('.wait').prop('hidden', !!m);
     $a.find('.gauges').prop('hidden', !m);

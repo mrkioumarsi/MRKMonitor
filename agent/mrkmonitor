@@ -6,7 +6,18 @@ CONF=/etc/mrkmonitor.conf
 CLI=/usr/local/bin/mrkmonitor
 AGENT=/usr/local/bin/mrkmonitor-agent
 UNIT=/etc/systemd/system/mrkmonitor.service
+STOP_UNIT=/etc/systemd/system/mrkmonitor-shutdown.service
 OLD_UNIT=/etc/systemd/system/monitor-agent.service
+
+if [ "${1:-}" = "--poweroff" ]; then
+  set +e
+  [ -f "$CONF" ] || exit 0
+  # shellcheck disable=SC1090
+  . "$CONF"
+  [ -x "$AGENT" ] || exit 0
+  "$AGENT" --poweroff
+  exit 0
+fi
 
 if [ "${1:-}" = "--update" ] || [ "${1:-}" = "--reinstall" ] || [ "${1:-}" = "--uninstall" ]; then
   case "$0" in
@@ -98,10 +109,32 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/mrkmonitor-agent
 Restart=always
 RestartSec=10
+Nice=10
 
 [Install]
 WantedBy=multi-user.target
 EOF
+  cat > "$STOP_UNIT" << 'EOF'
+[Unit]
+Description=Tell MRKMonitor this host is powering off
+DefaultDependencies=no
+After=network-online.target
+Before=shutdown.target reboot.target halt.target poweroff.target mrkmonitor.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+RemainAfterExit=yes
+ExecStop=-/usr/local/bin/mrkmonitor --poweroff
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+enable_shutdown() {
+  systemctl enable mrkmonitor-shutdown >/dev/null 2>&1 || true
+  systemctl start mrkmonitor-shutdown >/dev/null 2>&1 || true
 }
 
 [ $# -eq 1 ] || usage
@@ -110,6 +143,9 @@ case "$1" in
     load_conf
     pull
     finish_cli
+    write_unit
+    systemctl daemon-reload
+    enable_shutdown
     if systemctl is-active --quiet mrkmonitor; then
       systemctl restart mrkmonitor
     fi
@@ -123,6 +159,7 @@ case "$1" in
     drop_old
     write_unit
     systemctl daemon-reload
+    enable_shutdown
     systemctl enable --now mrkmonitor
     echo "Reinstalled from $BASE and started."
     show_status
@@ -132,10 +169,13 @@ case "$1" in
     show_status
     ;;
   --uninstall)
+    systemctl disable --now mrkmonitor-shutdown >/dev/null 2>&1 || true
     systemctl disable --now mrkmonitor >/dev/null 2>&1 || true
     drop_old
-    rm -f "$UNIT" "$CLI" "$AGENT" "$CONF"
+    rm -f "$UNIT" "$STOP_UNIT" "$CLI" "$AGENT" "$CONF" /tmp/mrkmonitor.run
+    rm -rf /var/lib/mrkmonitor
     systemctl daemon-reload
+    systemctl reset-failed mrkmonitor mrkmonitor-shutdown >/dev/null 2>&1 || true
     echo "Uninstalled."
     ;;
   --stop)
