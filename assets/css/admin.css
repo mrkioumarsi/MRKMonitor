@@ -284,7 +284,8 @@ body.add-open .add-back { opacity: 1; pointer-events: auto }
     height: auto;
     max-height: calc(100dvh - 48px);
     margin: 0;
-    border: 1px solid var(--bd);
+    border: 0;
+    border-top: 1px solid var(--bd);
     border-radius: 22px;
     background: #fff;
     box-shadow: 0 24px 64px rgba(20, 16, 50, .35);
@@ -375,12 +376,10 @@ html[data-theme=dark] .add-sheet button.btn.add-save {
         color: var(--tx);
         background:
             linear-gradient(var(--card), var(--card)) padding-box,
-            linear-gradient(135deg, var(--ac), var(--ac2)) border-box;
-        flex-direction: column;
-        gap: 5px
+            linear-gradient(135deg, var(--ac), var(--ac2)) border-box
     }
     body:not(.has-add) .add-fab { display: none }
-    .menu-fab span, .add-fab span {
+    .menu-fab span {
         display: block;
         width: 18px;
         height: 2px;
@@ -388,12 +387,23 @@ html[data-theme=dark] .add-sheet button.btn.add-save {
         background: currentColor;
         transition: transform .42s cubic-bezier(.22, 1, .36, 1), opacity .25s ease
     }
-    body.nav-open .menu-fab span:nth-child(1),
-    body.add-open .add-fab span:nth-child(1) { transform: translateY(7px) rotate(45deg) }
-    body.nav-open .menu-fab span:nth-child(2),
-    body.add-open .add-fab span:nth-child(2) { opacity: 0 }
-    body.nav-open .menu-fab span:nth-child(3),
-    body.add-open .add-fab span:nth-child(3) { transform: translateY(-7px) rotate(-45deg) }
+    .add-fab span {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 18px;
+        height: 2px;
+        border-radius: 2px;
+        background: currentColor;
+        transition: transform .42s cubic-bezier(.22, 1, .36, 1)
+    }
+    .add-fab span:nth-child(1) { transform: translate(-50%, -50%) rotate(0deg) }
+    .add-fab span:nth-child(2) { transform: translate(-50%, -50%) rotate(90deg) }
+    body.add-open .add-fab span:nth-child(1) { transform: translate(-50%, -50%) rotate(45deg) }
+    body.add-open .add-fab span:nth-child(2) { transform: translate(-50%, -50%) rotate(-45deg) }
+    body.nav-open .menu-fab span:nth-child(1) { transform: translateY(7px) rotate(45deg) }
+    body.nav-open .menu-fab span:nth-child(2) { opacity: 0 }
+    body.nav-open .menu-fab span:nth-child(3) { transform: translateY(-7px) rotate(-45deg) }
     body.nav-open { overflow: hidden }
     .side {
         position: fixed;
