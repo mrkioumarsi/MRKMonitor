@@ -81,7 +81,7 @@ $(function () {
   const IV = [[60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
   const installCmd = (base, key) => 'curl -fsSL ' + base + '/agent/install.sh | sudo bash -s -- install ' + base + ' ' + key;
   const cmdOf = (base, key) => installCmd(base, key)
-    + '\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
+    + '\nsudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
     const ok = () => toast('Copied');
     if (navigator.clipboard && window.isSecureContext) {

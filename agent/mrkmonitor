@@ -25,8 +25,21 @@ command -v systemctl >/dev/null || { echo "systemd is required."; exit 1; }
 command -v curl >/dev/null || { echo "curl is required."; exit 1; }
 
 usage() {
-  echo "Usage: mrkmonitor --update | --reinstall | --uninstall | --stop | --start"
+  echo "Usage: mrkmonitor --status | --update | --reinstall | --uninstall | --stop | --start"
   exit 1
+}
+
+show_status() {
+  local active enabled line
+  active=$(systemctl is-active mrkmonitor 2>/dev/null || true)
+  enabled=$(systemctl is-enabled mrkmonitor 2>/dev/null || true)
+  echo "Status: ${active:-unknown}, boot ${enabled:-unknown}"
+  if [ -f /var/lib/mrkmonitor/state ]; then
+    line=$(head -n 1 /var/lib/mrkmonitor/state)
+    echo "Last report: ${line}"
+  else
+    echo "Last report: none"
+  fi
 }
 
 load_conf() {
@@ -101,6 +114,7 @@ case "$1" in
       systemctl restart mrkmonitor
     fi
     echo "Updated from $BASE"
+    show_status
     ;;
   --reinstall)
     load_conf
@@ -111,6 +125,11 @@ case "$1" in
     systemctl daemon-reload
     systemctl enable --now mrkmonitor
     echo "Reinstalled from $BASE and started."
+    show_status
+    ;;
+  --status)
+    load_conf
+    show_status
     ;;
   --uninstall)
     systemctl disable --now mrkmonitor >/dev/null 2>&1 || true
@@ -122,10 +141,12 @@ case "$1" in
   --stop)
     systemctl stop mrkmonitor
     echo "Stopped."
+    show_status
     ;;
   --start)
     systemctl start mrkmonitor
     echo "Started."
+    show_status
     ;;
   *)
     usage

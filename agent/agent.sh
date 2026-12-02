@@ -1,29 +1,64 @@
 #!/usr/bin/env bash
 # MRKMONITOR_AGENT
-set -u
 . /etc/mrkmonitor.conf
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=60
-arr() { awk 'BEGIN{printf "["}{gsub(/"/,"");printf "%s\"%s\"",(NR>1?",":""),$1}END{printf "]"}'; }
+STATE=/var/lib/mrkmonitor/state
+mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
+
+note() { printf '%s\n' "$*" > "$STATE" 2>/dev/null || true; }
+num() {
+  case "$1" in
+    ''|*[!0-9.]*) printf '0' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+arr() { awk 'BEGIN{printf "["} $1 ~ /^[A-Za-z0-9_.:@+-]+$/ {printf "%s\"%s\"",(n++?",":""),$1} END{printf "]"}'; }
+post() {
+  local tmp code extra body
+  tmp=$(mktemp)
+  extra=()
+  curl --help all 2>/dev/null | grep -q -- '--post301' && extra+=(--post301 --post302 --post303)
+  code=$(curl -sS -m 25 -L "${extra[@]}" -o "$tmp" -w '%{http_code}' -X POST \
+    -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d "$1" "$URL" 2>"$tmp.err") || code=000
+  body=$(head -c 180 "$tmp" 2>/dev/null | tr '\n' ' ')
+  rm -f "$tmp" "$tmp.err"
+  if [ "$code" = "200" ]; then
+    note "ok $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf '%s' "$body"
+    return 0
+  fi
+  note "fail http ${code} ${body}"
+  echo "send failed: http ${code} ${body}"
+  return 1
+}
+
 while true; do
-  read -r _ a b c d e f g h _ < /proc/stat
-  t1=$((a+b+c+d+e+f+g+h)); i1=$((d+e))
+  read -r _ a b c d e f g h _ < /proc/stat || true
+  t1=$(( ${a:-0}+${b:-0}+${c:-0}+${d:-0}+${e:-0}+${f:-0}+${g:-0}+${h:-0} ))
+  i1=$(( ${d:-0}+${e:-0} ))
   sleep 1
-  read -r _ a b c d e f g h _ < /proc/stat
-  t2=$((a+b+c+d+e+f+g+h)); i2=$((d+e))
-  CPU=$(awk -v t=$((t2-t1)) -v i=$((i2-i1)) 'BEGIN{printf "%.1f",t>0?100*(t-i)/t:0}')
-  read -r L1 L5 L15 _ < /proc/loadavg
-  read -r MT MU ST SU <<< "$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}/MemFree/{mf=$2}/SwapTotal/{st=$2}/SwapFree/{sf=$2}END{if(a==0)a=mf;print t,t-a,st,st-sf}' /proc/meminfo)"
-  read -r DT DU <<< "$(df -P -B1 / | awk 'NR==2{print $2,$3}')"
-  UP=$(cut -d. -f1 /proc/uptime)
-  CORES=$(nproc)
-  OS=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-$(uname -s)}" | tr -d '"\\')
-  SVC=$(systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
-  FAIL=$(systemctl list-units --type=service --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
+  read -r _ a b c d e f g h _ < /proc/stat || true
+  t2=$(( ${a:-0}+${b:-0}+${c:-0}+${d:-0}+${e:-0}+${f:-0}+${g:-0}+${h:-0} ))
+  i2=$(( ${d:-0}+${e:-0} ))
+  CPU=$(num "$(awk -v t=$((t2-t1)) -v i=$((i2-i1)) 'BEGIN{printf "%.1f",t>0?100*(t-i)/t:0}')")
+  read -r L1 L5 L15 _ < /proc/loadavg || true
+  L1=$(num "${L1:-0}"); L5=$(num "${L5:-0}"); L15=$(num "${L15:-0}")
+  read -r MT MU ST SU <<< "$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}/MemFree/{mf=$2}/SwapTotal/{st=$2}/SwapFree/{sf=$2}END{if(a==0)a=mf;print t+0,t-a+0,st+0,st-sf+0}' /proc/meminfo 2>/dev/null)"
+  MT=$(num "${MT:-0}"); MU=$(num "${MU:-0}"); ST=$(num "${ST:-0}"); SU=$(num "${SU:-0}")
+  read -r DT DU <<< "$(df -P -B1 / 2>/dev/null | awk 'NR==2{print $2,$3}')"
+  DT=$(num "${DT:-0}"); DU=$(num "${DU:-0}")
+  UP=$(num "$(cut -d. -f1 /proc/uptime 2>/dev/null)")
+  CORES=$(num "$(nproc 2>/dev/null || echo 1)")
+  OS=$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$(uname -s)}" | tr -cd 'A-Za-z0-9 ._()/-' | cut -c1-120)
+  SVC=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
+  FAIL=$(systemctl --no-pager list-units --type=service --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
+  [ -n "$SVC" ] || SVC='[]'
+  [ -n "$FAIL" ] || FAIL='[]'
   JSON="{\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"services\":$SVC,\"failed\":$FAIL}"
-  RESP=$(curl -fsS -m 20 -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d "$JSON" "$URL" 2>&1) || echo "send failed: $RESP"
-  N=$(echo "$RESP" | sed -n 's/.*"interval":\([0-9]*\).*/\1/p')
+  RESP=$(post "$JSON" || true)
+  N=$(printf '%s' "$RESP" | sed -n 's/.*"interval":\([0-9]*\).*/\1/p')
   [ -n "$N" ] && INTERVAL=$N
   sleep "$INTERVAL"
 done
