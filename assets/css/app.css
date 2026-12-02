@@ -196,6 +196,7 @@ input[dir=rtl], textarea[dir=rtl] { direction: rtl; text-align: right }
 .modal[hidden] { display: none }
 
 .help { width: min(440px, 100%); display: grid; gap: 10px }
+.help.cmd { width: min(680px, 100%) }
 code.sel {
     display: block;
     direction: ltr;

@@ -79,8 +79,28 @@ $(function () {
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
   const IV = [[60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
-  const cmdOf = (base, key) => 'curl -fsSL ' + base + '/agent/install.sh | sudo bash -s -- install ' + base + ' ' + key
+  const installCmd = (base, key) => 'curl -fsSL ' + base + '/agent/install.sh | sudo bash -s -- install ' + base + ' ' + key;
+  const cmdOf = (base, key) => installCmd(base, key)
     + '\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
+  function copyText(text) {
+    const ok = () => toast('Copied');
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(ok).catch(() => copyFallback(text));
+      return;
+    }
+    copyFallback(text);
+    function copyFallback(value) {
+      const el = document.createElement('textarea');
+      el.value = value;
+      el.setAttribute('readonly', '');
+      el.style.position = 'fixed';
+      el.style.left = '-9999px';
+      document.body.appendChild(el);
+      el.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { toast('Copy failed', true); }
+      el.remove();
+    }
+  }
 
   function setNav(open) {
     $('body').toggleClass('nav-open', open);
@@ -272,7 +292,15 @@ $(function () {
     $box.find('form').on('submit', function (e) {
       e.preventDefault();
       api($(this).serialize() + '&action=add').done(r => {
-        $box.find('form').html('<h2>Add server</h2><p>API key</p><code class="sel">' + esc(r.key) + '</code><p>Agent commands</p><code class="sel">' + esc(cmdOf(r.base, r.key)) + '</code><p class="wait" id="aw">Waiting for the first report</p><a class="btn pri" href="server.php?id=' + r.id + '">Open server</a>');
+        const cmd = installCmd(r.base, r.key);
+        $box.find('form').addClass('cmd').empty().append(
+          $('<h2>').text('Add server'),
+          $('<p>').text('Install command'),
+          $('<code class="sel">').text(cmd),
+          $('<button class="btn" type="button">').html('<i class="fa-solid fa-copy"></i> Copy install command').on('click', () => copyText(cmd)),
+          $('<p class="wait" id="aw">').text('Waiting for the first report'),
+          $('<a class="btn pri">').attr('href', 'server.php?id=' + r.id).text('Open server')
+        );
         const watch = setInterval(() => {
           api({ action: 'detail', id: r.id }, { quiet: true }).done(s => {
             if (s.last_seen) { clearInterval(watch); $('#aw').text('First report received'); }
