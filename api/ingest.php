@@ -124,6 +124,11 @@ db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, co
 $live = !empty($d['live']) ? ', interval_sec = 2' : '';
 $sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, power = ?' . $live;
 $args = [$now, $ts, substr((string) ($d['os'] ?? ''), 0, 120), 'on'];
+$family = substr(trim((string) ($d['family'] ?? '')), 0, 40);
+if ($family !== '' && in_array($family, os_families(), true)) {
+    $sql .= ', os_family = ?';
+    $args[] = $family;
+}
 if ($hasSvc) {
     $sql .= ', services = ?, failed = ?';
     $args[] = json_encode($services, JSON_UNESCAPED_UNICODE);

@@ -112,19 +112,15 @@ if ($a === 'detail') {
 if ($a === 'add') {
     $host = substr(trim((string) ($_POST['host'] ?? '')), 0, 190);
     $addr = substr(trim((string) ($_POST['ip'] ?? '')), 0, 190);
-    $family = (string) ($_POST['os_family'] ?? '');
     if ($host === '' || $addr === '') {
         out(['error' => 'Hostname and address are required'], 400);
-    }
-    if (!in_array($family, os_families(), true)) {
-        out(['error' => 'Choose a Linux family'], 400);
     }
     $key = bin2hex(random_bytes(24));
     $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, interval_sec, created_at) VALUES (?,?,?,?,?,?,?)')->execute([
         $host,
         $host,
         $addr,
-        $family,
+        '',
         $key,
         2,
         time(),

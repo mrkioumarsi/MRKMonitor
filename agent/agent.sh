@@ -95,6 +95,45 @@ DT=0
 DU=0
 CORES=$(num "$(nproc 2>/dev/null || echo 1)")
 OS=$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$(uname -s)}" | tr -cd 'A-Za-z0-9 ._()/-' | cut -c1-120)
+OS_FAMILY=$(
+  . /etc/os-release 2>/dev/null || true
+  name=$(printf '%s' "${NAME:-} ${PRETTY_NAME:-}" | tr 'A-Z' 'a-z')
+  id=$(printf '%s' "${ID:-}" | tr 'A-Z' 'a-z')
+  case "$name" in
+    *raspberry*) printf '%s' 'Raspberry Pi OS'; exit 0 ;;
+  esac
+  case "$id" in
+    ubuntu) printf '%s' Ubuntu ;;
+    debian) printf '%s' Debian ;;
+    linuxmint) printf '%s' 'Linux Mint' ;;
+    pop) printf '%s' 'Pop!_OS' ;;
+    raspbian) printf '%s' 'Raspberry Pi OS' ;;
+    rhel) printf '%s' RHEL ;;
+    centos) printf '%s' CentOS ;;
+    rocky) printf '%s' 'Rocky Linux' ;;
+    almalinux) printf '%s' AlmaLinux ;;
+    fedora) printf '%s' Fedora ;;
+    ol) printf '%s' 'Oracle Linux' ;;
+    amzn) printf '%s' 'Amazon Linux' ;;
+    opensuse|opensuse-leap|opensuse-tumbleweed) printf '%s' openSUSE ;;
+    sles) printf '%s' SLES ;;
+    alpine) printf '%s' Alpine ;;
+    arch) printf '%s' 'Arch Linux' ;;
+    manjaro) printf '%s' Manjaro ;;
+    kali) printf '%s' 'Kali Linux' ;;
+    *)
+      like=$(printf '%s' "${ID_LIKE:-}" | tr 'A-Z' 'a-z')
+      case "$like" in
+        *ubuntu*) printf '%s' Ubuntu ;;
+        *debian*) printf '%s' Debian ;;
+        *rhel*|*fedora*) printf '%s' RHEL ;;
+        *suse*) printf '%s' openSUSE ;;
+        *arch*) printf '%s' 'Arch Linux' ;;
+        *) printf '%s' 'Other Linux' ;;
+      esac
+      ;;
+  esac
+)
 read -r _ T1 I1 _ < <(sample 0 0)
 while true; do
   sleep "$INTERVAL"
@@ -108,7 +147,7 @@ while true; do
   else
     DISK_N=$((DISK_N - 1))
   fi
-  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N"
+  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N"
   if [ "$svc_at" -ge 0 ] && [ $((SECONDS - svc_at)) -ge 60 ]; then
     JSON="$JSON,\"services\":$SVC,\"failed\":$FAIL"
   fi

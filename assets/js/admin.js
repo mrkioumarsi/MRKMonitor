@@ -427,37 +427,60 @@ $(function () {
     window.scrollTo(window.scrollX, y);
   }
 
-  function addBox() {
-    const opts = (cfg.os || []).map(o => '<option value="' + esc(o) + '">' + esc(o) + '</option>').join('');
-    const $box = $('<div class="modal">').append($('<form class="glass pad help">').append(
+  let addWatch = 0;
+  function stopAddWatch() {
+    if (addWatch) { clearInterval(addWatch); addWatch = 0; }
+  }
+  function closeAdd() {
+    $('body').removeClass('add-open');
+    stopAddWatch();
+  }
+  function addForm() {
+    return $('<form class="pad help">').append(
       $('<h2>').text('Add server'),
       field('host', 'Hostname', ''),
       field('ip', 'IP or domain', ''),
-      $('<label class="f">').append($('<span>').text('Linux family'), $('<select name="os_family" required>').html('<option value="">Choose</option>' + opts)),
       $('<div class="btns">').append($('<button class="btn pri" type="submit">').text('Save'), $('<button class="btn" type="button" id="add-x">').text('Cancel'))
-    ));
-    $box.on('click', e => { if (e.target === $box[0]) $box.remove(); });
-    $box.find('#add-x').on('click', () => $box.remove());
-    $box.find('form').on('submit', function (e) {
+    );
+  }
+  function ensureAdd() {
+    if ($('#add-sheet').length) return;
+    const $back = $('<div class="add-back" id="add-back">');
+    const $sheet = $('<div class="add-sheet glass" id="add-sheet">');
+    $back.on('click', closeAdd);
+    $sheet.on('click', '#add-x', closeAdd);
+    $sheet.on('submit', 'form', function (e) {
       e.preventDefault();
-      api($(this).serialize() + '&action=add').done(r => {
+      const $f = $(this);
+      $f.find('[type=submit]').prop('disabled', true);
+      api($f.serialize() + '&action=add').done(r => {
         const cmd = installCmd(r.base, r.key);
-        $box.find('form').addClass('cmd').empty().append(
+        $sheet.empty().append($('<div class="pad help">').append(
           $('<h2>').text('Add server'),
           $('<p>').text('Install command'),
           $('<code class="sel">').text(cmd),
           $('<button class="btn" type="button">').html('<i class="fa-solid fa-copy"></i> Copy install command').on('click', () => copyText(cmd)),
           $('<p class="wait" id="aw">').text('Waiting for the first report'),
-          $('<a class="btn pri">').attr('href', 'server.php?id=' + r.id).text('Open server')
-        );
-        const watch = setInterval(() => {
+          $('<a class="btn pri">').attr('href', 'server.php?id=' + r.id).text('Open server'),
+          $('<button class="btn" type="button" id="add-x">').text('Close')
+        ));
+        stopAddWatch();
+        addWatch = setInterval(() => {
           api({ action: 'detail', id: r.id }, { quiet: true }).done(s => {
-            if (s.last_seen) { clearInterval(watch); $('#aw').text('First report received'); }
+            if (s.last_seen) { stopAddWatch(); $('#aw').text('First report received'); }
           });
         }, 2000);
-      });
+      }).fail(() => { $f.find('[type=submit]').prop('disabled', false); });
     });
-    $('body').append($box);
+    $('body').append($back, $sheet);
+  }
+  function addBox() {
+    if ($('body').hasClass('add-open')) return;
+    setNav(false);
+    ensureAdd();
+    stopAddWatch();
+    $('#add-sheet').empty().append(addForm());
+    $('body').addClass('add-open');
   }
 
   function filePick(name, label, src) {
