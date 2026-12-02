@@ -42,8 +42,11 @@ if (!$sv) {
     out(['error' => 'invalid key'], 403);
 }
 
-$services = array_values(array_filter(array_map('strval', is_array($d['services'] ?? null) ? $d['services'] : [])));
-$failed = array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : [])));
+$unit = static function (string $name): bool {
+    return (bool) preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $name);
+};
+$services = array_values(array_filter(array_map('strval', is_array($d['services'] ?? null) ? $d['services'] : []), $unit));
+$failed = array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : []), $unit));
 $services = array_slice($services, 0, 400);
 $failed = array_slice($failed, 0, 100);
 $now = time();

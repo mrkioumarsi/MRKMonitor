@@ -145,6 +145,18 @@ html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
     font-weight: 700
 }
 .gauge .mid i { font-size: .85rem; color: var(--ac) }
+.gauge .amt {
+    display: block;
+    margin-top: 1px;
+    color: var(--mut);
+    font-style: normal;
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis
+}
 .gauge small { display: block; margin-top: 0; color: var(--tx); font-size: .8rem; font-weight: 700; line-height: 1.1 }
 
 .srv {

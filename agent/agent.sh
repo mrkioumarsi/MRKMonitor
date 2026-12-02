@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # MRKMONITOR_AGENT
+export LC_ALL=C
 . /etc/mrkmonitor.conf
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
@@ -34,15 +35,25 @@ post() {
   return 1
 }
 
+cpu_pair() { awk 'NR==1{printf "%.0f %.0f\n",$2+$3+$4+$5+$6+$7+$8+$9,$5; exit}' /proc/stat; }
+names() { awk '$1 ~ /^[A-Za-z0-9_.:@+-]+\.service$/ {print $1}'; }
+enabled_failed() {
+  while read -r u; do
+    [ -n "$u" ] || continue
+    st=$(systemctl is-enabled "$u" 2>/dev/null || true)
+    case "$st" in
+      disabled|masked|masked-runtime) ;;
+      *) printf '%s\n' "$u" ;;
+    esac
+  done
+}
+read -r t1 i1 < <(cpu_pair)
 while true; do
-  read -r _ a b c d e f g h _ < /proc/stat || true
-  t1=$(( ${a:-0}+${b:-0}+${c:-0}+${d:-0}+${e:-0}+${f:-0}+${g:-0}+${h:-0} ))
-  i1=$(( ${d:-0}+${e:-0} ))
-  sleep 1
-  read -r _ a b c d e f g h _ < /proc/stat || true
-  t2=$(( ${a:-0}+${b:-0}+${c:-0}+${d:-0}+${e:-0}+${f:-0}+${g:-0}+${h:-0} ))
-  i2=$(( ${d:-0}+${e:-0} ))
-  CPU=$(num "$(awk -v t=$((t2-t1)) -v i=$((i2-i1)) 'BEGIN{printf "%.1f",t>0?100*(t-i)/t:0}')")
+  sleep "$INTERVAL"
+  read -r t2 i2 < <(cpu_pair)
+  CPU=$(num "$(awk -v t1="$t1" -v i1="$i1" -v t2="$t2" -v i2="$i2" 'BEGIN{dt=t2-t1; di=i2-i1; printf "%.1f",(dt>0)?100*(dt-di)/dt:0}')")
+  t1=$t2
+  i1=$i2
   read -r L1 L5 L15 _ < /proc/loadavg || true
   L1=$(num "${L1:-0}"); L5=$(num "${L5:-0}"); L15=$(num "${L15:-0}")
   read -r MT MU ST SU <<< "$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}/MemFree/{mf=$2}/SwapTotal/{st=$2}/SwapFree/{sf=$2}END{if(a==0)a=mf;print t+0,t-a+0,st+0,st-sf+0}' /proc/meminfo 2>/dev/null)"
@@ -52,8 +63,8 @@ while true; do
   UP=$(num "$(cut -d. -f1 /proc/uptime 2>/dev/null)")
   CORES=$(num "$(nproc 2>/dev/null || echo 1)")
   OS=$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$(uname -s)}" | tr -cd 'A-Za-z0-9 ._()/-' | cut -c1-120)
-  SVC=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
-  FAIL=$(systemctl --no-pager list-units --type=service --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | arr)
+  SVC=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | names | arr)
+  FAIL=$(systemctl --no-pager list-units --type=service --state=failed --no-legend --plain 2>/dev/null | names | enabled_failed | arr)
   [ -n "$SVC" ] || SVC='[]'
   [ -n "$FAIL" ] || FAIL='[]'
   JSON="{\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"services\":$SVC,\"failed\":$FAIL}"
@@ -62,5 +73,4 @@ while true; do
     N=$(printf '%s' "$RESP" | sed -n 's/.*"interval":\([0-9]*\).*/\1/p')
     [ -n "$N" ] && INTERVAL=$N
   fi
-  sleep "$INTERVAL"
 done

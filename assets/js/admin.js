@@ -262,8 +262,17 @@ $(function () {
     const val = arc * Math.max(0, Math.min(100, +p || 0)) / 100;
     return val + ' ' + (c - val);
   }
+  function qty(b) {
+    b = +b || 0;
+    if (b < 1024) return Math.round(b) + 'B';
+    const u = ['Kb', 'Mb', 'Gb', 'Tb'];
+    let i = -1;
+    do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+    const n = b >= 10 || b < 0.1 ? Math.round(b) : Math.round(b * 10) / 10;
+    return n + u[i];
+  }
   function gaugeBox(key, icon, label) {
-    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><small>—</small></div>';
+    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><em class="amt">—</em><small>—</small></div>';
   }
   function heatColor(p) {
     const g = [31, 157, 85], o = [224, 138, 0], r = [226, 59, 50];
@@ -272,10 +281,11 @@ $(function () {
     const c = t < 0.5 ? mix(g, o, t / 0.5) : mix(o, r, (t - 0.5) / 0.5);
     return 'rgb(' + c.join(',') + ')';
   }
-  function setGauge($g, pct, usage) {
+  function setGauge($g, pct, amount, usage) {
     const p = Math.max(0, Math.min(100, +pct || 0));
     const color = heatColor(p);
     $g.find('.val').css({ strokeDasharray: arcOf(p), stroke: color });
+    $g.find('.amt').text(amount);
     $g.find('small').text(usage).css('color', color);
   }
   function metaLine(s) {
@@ -301,9 +311,11 @@ $(function () {
     const apply = () => {
       const memp = pc(m.mem_used, m.mem_total);
       const diskp = pc(m.disk_used, m.disk_total);
-      setGauge($a.find('[data-k=cpu]'), m.cpu, Math.round(m.cpu) + '%');
-      setGauge($a.find('[data-k=mem]'), memp, Math.round(memp) + '%');
-      setGauge($a.find('[data-k=disk]'), diskp, Math.round(diskp) + '%');
+      const cores = Math.max(1, +m.cores || 1);
+      const cpu = Math.max(0, Math.min(100, +m.cpu || 0));
+      setGauge($a.find('[data-k=cpu]'), cpu, (cpu / 100 * cores).toFixed(1) + ' / ' + cores, cpu.toFixed(1) + '%');
+      setGauge($a.find('[data-k=mem]'), memp, qty(m.mem_used) + ' / ' + qty(m.mem_total), memp + '%');
+      setGauge($a.find('[data-k=disk]'), diskp, qty(m.disk_used) + ' / ' + qty(m.disk_total), diskp + '%');
     };
     if (animate) requestAnimationFrame(() => requestAnimationFrame(apply));
     else apply();
