@@ -192,6 +192,13 @@ $(function () {
   }
 
   let current = null;
+  let viewGen = 0;
+  function syncInstall() {
+    const key = ($('#skey').text() || '').trim();
+    const base = (current && current.base) || '';
+    const every = (current && current.interval_sec) || 60;
+    $('#icmd').text(key && base ? installCmd(base, key, every) : '');
+  }
   function liveBody() {
     return '<div class="grid2">'
       + '<div class="mini">CPU<b id="m-cpu"></b></div>'
@@ -218,13 +225,14 @@ $(function () {
       $('#kcopy').on('click', () => copyText($('#skey').text()));
       $('#rekey').on('click', () => {
         const run = code => api({ action: 'rekey', id: cfg.id, code: code || '' }).done(r => {
-          if (current) {
-            current.key = r.key;
-            current.base = r.base || current.base;
-            current.interval_sec = r.interval || current.interval_sec;
-            paintServer(current);
-          }
-          toast('API key changed. Run the install command again.');
+          viewGen++;
+          if (!current) current = {};
+          current.key = r.key;
+          current.base = r.base || current.base;
+          current.interval_sec = r.interval || current.interval_sec;
+          $('#skey').text(r.key || '');
+          syncInstall();
+          toast('API key changed. The install command now uses the new key.');
         });
         if (cfg.totp) askCode('New API key', (code, $box) => run(code).done(() => $box.remove()));
         else if (confirm('Generate a new API key? The current agent stops until you install it again.')) run('');
@@ -239,9 +247,9 @@ $(function () {
     $('#title, #shost').text(s.host || s.name);
     $('#shealth').text(HL[s.health] || '');
     $('#shostline').text([s.ip, s.os_family || '', s.os || ''].filter(Boolean).join(' · '));
-    $('#icmd').text(installCmd(s.base, s.key, s.interval_sec || 60));
     $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
+    syncInstall();
     const mode = m ? 'live' : 'wait';
     if ($('#sbody').attr('data-mode') !== mode) {
       $('#sbody').attr('data-mode', mode).html(m ? liveBody() : '<p class="wait">Waiting for the first report</p>');
@@ -267,7 +275,12 @@ $(function () {
   if (cfg.page === 'server') {
     const load = () => {
       if ($('#iv').is(':focus')) return;
-      api({ action: 'detail', id: cfg.id }, { quiet: true }).done(paintServer).fail(x => {
+      const gen = viewGen;
+      api({ action: 'detail', id: cfg.id }, { quiet: true }).done(s => {
+        if (gen !== viewGen) return;
+        paintServer(s);
+      }).fail(x => {
+        if (gen !== viewGen) return;
         if (x.status === 404) $('#main').html('<div class="glass pad empty">Server not found.</div>');
       });
     };
