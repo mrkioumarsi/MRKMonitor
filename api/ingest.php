@@ -106,26 +106,19 @@ try {
 $sid = (int) $sv['id'];
 $svcJson = json_encode($services, JSON_UNESCAPED_UNICODE);
 $failJson = json_encode($failed, JSON_UNESCAPED_UNICODE);
-$prev = db()->prepare('SELECT id, ts FROM metrics WHERE server_id = ? ORDER BY ts DESC LIMIT 1');
-$prev->execute([$sid]);
-$last = $prev->fetch();
-$metric = [
-    $cpu, $load1, $load5, $load15, $cores,
-    $memTotal, $memUsed, $swapTotal, $swapUsed, $diskTotal, $diskUsed,
-    $uptime, count($services), count($failed), $svcJson, $failJson,
-];
-if ($last && ($now - (int) $last['ts']) < 30) {
-    db()->prepare('UPDATE metrics SET cpu=?, load1=?, load5=?, load15=?, cores=?, mem_total=?, mem_used=?, swap_total=?, swap_used=?, disk_total=?, disk_used=?, uptime=?, svc_running=?, svc_failed=?, services=?, failed=? WHERE id=?')
-        ->execute([...$metric, (int) $last['id']]);
-} else {
-    db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        ->execute([$sid, $now, ...$metric]);
-}
+db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    ->execute([
+        $sid, $now, $cpu, $load1, $load5, $load15, $cores,
+        $memTotal, $memUsed, $swapTotal, $swapUsed, $diskTotal, $diskUsed,
+        $uptime, count($services), count($failed), '[]', '[]',
+    ]);
 $live = !empty($d['live']) ? ', interval_sec = 2' : '';
-db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?' . $live . ' WHERE id = ?')->execute([
+db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, services = ?, failed = ?' . $live . ' WHERE id = ?')->execute([
     $now,
     $ts,
     substr((string) ($d['os'] ?? ''), 0, 120),
+    $svcJson,
+    $failJson,
     $sid,
 ]);
 if (random_int(1, 50) === 1) {

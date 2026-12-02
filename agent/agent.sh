@@ -17,9 +17,8 @@ num() {
 }
 arr() { awk 'BEGIN{printf "["} $1 ~ /^[A-Za-z0-9_.:@+-]+$/ {printf "%s\"%s\"",(n++?",":""),$1} END{printf "]"}'; }
 post() {
-  local tmp code extra body ts sig
+  local tmp code body ts sig
   tmp=$(mktemp)
-  extra=()
   ts=$(date +%s)
   sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -hmac "$KEY" 2>/dev/null | awk 'NF{line=$NF} END{print line}')
   sig=$(printf '%s' "$sig" | tr -d '[:space:]' | tr 'A-F' 'a-f')
@@ -31,8 +30,7 @@ post() {
     sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -mac HMAC -macopt "key:${KEY}" 2>/dev/null | awk 'NF{line=$NF} END{print line}')
     sig=$(printf '%s' "$sig" | tr -d '[:space:]' | tr 'A-F' 'a-f' | tr -cd '0-9a-f')
   fi
-  curl --help all 2>/dev/null | grep -q -- '--post301' && extra+=(--post301 --post302 --post303)
-  code=$(curl -sS -m 25 -L "${extra[@]}" -o "$tmp" -w '%{http_code}' -X POST \
+  code=$(curl -sS -m 8 -L "${CURL_EXTRA[@]}" -o "$tmp" -w '%{http_code}' -X POST \
     -H "X-API-Key: $KEY" -H "X-MRK-Ts: $ts" -H "X-MRK-Sign: $sig" -H "Content-Type: application/json" \
     -d "$1" "${URL}?ts=${ts}&sig=${sig}" 2>"$tmp.err") || code=000
   body=$(head -c 180 "$tmp" 2>/dev/null | tr '\n' ' ')
@@ -59,13 +57,14 @@ enabled_failed() {
     esac
   done
 }
+CURL_EXTRA=()
+curl --help all 2>/dev/null | grep -q -- '--post301' && CURL_EXTRA=(--post301 --post302 --post303)
+SVC='[]'
+FAIL='[]'
+svc_at=0
 read -r t1 i1 < <(cpu_pair)
 while true; do
   sleep "$INTERVAL"
-  read -r t2 i2 < <(cpu_pair)
-  CPU=$(num "$(awk -v t1="$t1" -v i1="$i1" -v t2="$t2" -v i2="$i2" 'BEGIN{dt=t2-t1; di=i2-i1; printf "%.1f",(dt>0)?100*(dt-di)/dt:0}')")
-  t1=$t2
-  i1=$i2
   read -r L1 L5 L15 _ < /proc/loadavg || true
   L1=$(num "${L1:-0}"); L5=$(num "${L5:-0}"); L15=$(num "${L15:-0}")
   read -r MT MU ST SU <<< "$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}/MemFree/{mf=$2}/SwapTotal/{st=$2}/SwapFree/{sf=$2}END{if(a==0)a=mf;print t+0,t-a+0,st+0,st-sf+0}' /proc/meminfo 2>/dev/null)"
@@ -74,11 +73,20 @@ while true; do
   DT=$(num "${DT:-0}"); DU=$(num "${DU:-0}")
   UP=$(num "$(cut -d. -f1 /proc/uptime 2>/dev/null)")
   CORES=$(num "$(nproc 2>/dev/null || echo 1)")
+  read -r t2 i2 < <(cpu_pair)
+  CPU=$(num "$(awk -v t1="$t1" -v i1="$i1" -v t2="$t2" -v i2="$i2" 'BEGIN{dt=t2-t1; di=i2-i1; printf "%.1f",(dt>0)?100*(dt-di)/dt:0}')")
+  t1=$t2
+  i1=$i2
   OS=$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$(uname -s)}" | tr -cd 'A-Za-z0-9 ._()/-' | cut -c1-120)
-  SVC=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | names | arr)
-  FAIL=$(systemctl --no-pager list-units --type=service --state=failed --no-legend --plain 2>/dev/null | names | enabled_failed | arr)
-  [ -n "$SVC" ] || SVC='[]'
-  [ -n "$FAIL" ] || FAIL='[]'
   JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"services\":$SVC,\"failed\":$FAIL}"
   post "$JSON" >/dev/null || true
+  now=$(date +%s)
+  if [ $((now - svc_at)) -ge 30 ]; then
+    SVC=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | names | arr)
+    FAIL=$(systemctl --no-pager list-units --type=service --state=failed --no-legend --plain 2>/dev/null | names | enabled_failed | arr)
+    [ -n "$SVC" ] || SVC='[]'
+    [ -n "$FAIL" ] || FAIL='[]'
+    svc_at=$now
+    read -r t1 i1 < <(cpu_pair)
+  fi
 done

@@ -101,8 +101,10 @@ if ($a === 'detail') {
         $mem = ((float) $p['mem_total']) > 0 ? round((float) $p['mem_used'] / (float) $p['mem_total'] * 100, 1) : 0;
         $points[] = ['ts' => (int) $p['ts'], 'cpu' => (float) $p['cpu'], 'mem' => $mem, 'load1' => (float) $p['load1']];
     }
-    $row['services'] = $m ? (json_decode((string) $m['services'], true) ?: []) : [];
-    $row['failed'] = $m ? (json_decode((string) $m['failed'], true) ?: []) : [];
+    $svcRaw = (string) ($sv['services'] ?? '');
+    $failRaw = (string) ($sv['failed'] ?? '');
+    $row['services'] = $svcRaw !== '' ? (json_decode($svcRaw, true) ?: []) : ($m ? (json_decode((string) $m['services'], true) ?: []) : []);
+    $row['failed'] = $failRaw !== '' ? (json_decode($failRaw, true) ?: []) : ($m ? (json_decode((string) $m['failed'], true) ?: []) : []);
     $row['history'] = $points;
     out($row);
 }

@@ -77,9 +77,12 @@ $(function () {
     if (s < 3600) return Math.floor(s / 60) + 'm ago';
     return Math.floor(s / 3600) + 'h ago';
   };
-  const uptime = s => {
-    const d0 = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    return (d0 ? d0 + 'd ' : '') + h + 'h ' + m + 'm';
+  const uptime = (s, seen) => {
+    let n = Math.max(0, +s || 0);
+    const extra = seen ? Math.floor(Date.now() / 1000) - (+seen || 0) : 0;
+    if (extra > 0 && extra < 20) n += extra;
+    const d0 = Math.floor(n / 86400), h = Math.floor(n % 86400 / 3600), m = Math.floor(n % 3600 / 60), sec = Math.floor(n % 60);
+    return (d0 ? d0 + 'd ' : '') + h + 'h ' + m + 'm ' + sec + 's';
   };
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
@@ -261,7 +264,7 @@ $(function () {
       $('#m-diskq').text(fb(m.disk_used) + ' / ' + fb(m.disk_total));
       $('#m-load').text((+m.load1).toFixed(2) + ' ' + (+m.load5).toFixed(2) + ' ' + (+m.load15).toFixed(2));
       $('#m-cores').text(m.cores + ' cores');
-      $('#m-up').text(uptime(m.uptime));
+      $('#m-up').data({ base: m.uptime, seen: s.last_seen }).text(uptime(m.uptime, s.last_seen));
       $('#m-svc-n').text((s.services || []).length);
       $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
       spark($('#c1')[0], s.history, 'cpu', '#6c5ce7');
@@ -269,6 +272,16 @@ $(function () {
     }
     window.scrollTo(window.scrollX, y);
   }
+
+  setInterval(() => {
+    $('#cards .srv').each(function () {
+      const $a = $(this);
+      if ($a.data('up') == null || $a.data('up') === '') return;
+      $a.find('.host').text('up ' + uptime($a.data('up'), $a.data('seen')) + ' · load ' + $a.data('load'));
+    });
+    const $up = $('#m-up');
+    if ($up.length && $up.data('base') != null) $up.text(uptime($up.data('base'), $up.data('seen')));
+  }, 1000);
 
   if (cfg.page === 'server') {
     const load = () => {
@@ -337,9 +350,9 @@ $(function () {
   }
   function metaLine(s) {
     const bits = [];
-    if (s.m) bits.push('up ' + uptime(s.m.uptime));
+    if (s.m) bits.push('up ' + uptime(s.m.uptime, s.last_seen));
     if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
-    return bits.map(esc).join(' · ');
+    return bits.join(' · ');
   }
   function cardShell(s) {
     return '<a class="glass srv" data-id="' + s.id + '" href="server.php?id=' + s.id + '"><h3><span class="dot"></span><span class="name"></span><span class="tag"></span></h3><div class="host"></div><div class="empty wait">Waiting for the first report</div><div class="gauges" hidden>' + gaugeBox('cpu', 'fa-microchip', 'CPU') + gaugeBox('mem', 'fa-memory', 'RAM') + gaugeBox('disk', 'fa-hard-drive', 'Disk') + '</div></a>';
@@ -348,7 +361,8 @@ $(function () {
     $a.css('--c', toneOf(s));
     $a.find('.name').text(s.host || s.name);
     $a.find('.tag').text(HL[s.health] || '');
-    $a.find('.host').html(metaLine(s));
+    $a.find('.host').text(metaLine(s));
+    if (s.m) $a.data({ up: s.m.uptime, seen: s.last_seen, load: (+s.m.load1).toFixed(2) });
     const m = s.m;
     $a.find('.wait').prop('hidden', !!m);
     $a.find('.gauges').prop('hidden', !m);
