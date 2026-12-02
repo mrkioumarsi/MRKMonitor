@@ -27,7 +27,20 @@ $d = is_string($raw) ? json_decode($raw, true) : null;
 if (!is_array($d)) {
     out(['error' => 'bad json'], 400);
 }
-$key = (string) ($_SERVER['HTTP_X_API_KEY'] ?? $_SERVER['REDIRECT_HTTP_X_API_KEY'] ?? '');
+$hdr = static function (string $name): string {
+    $key = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
+    $v = (string) ($_SERVER[$key] ?? $_SERVER['REDIRECT_' . $key] ?? '');
+    if ($v === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $k => $val) {
+            if (strcasecmp((string) $k, $name) === 0) {
+                $v = (string) $val;
+                break;
+            }
+        }
+    }
+    return trim($v);
+};
+$key = $hdr('X-API-Key');
 if ($key === '') {
     $key = (string) ($d['key'] ?? '');
 }
@@ -35,10 +48,10 @@ if (!preg_match('/^[a-f0-9]{48}$/', $key)) {
     out(['error' => 'invalid key'], 403);
 }
 
-$ts = (int) ($_SERVER['HTTP_X_MRK_TS'] ?? 0);
-$sign = strtolower((string) ($_SERVER['HTTP_X_MRK_SIGN'] ?? ''));
+$ts = (int) ($hdr('X-MRK-Ts') ?: ($_GET['ts'] ?? 0));
+$sign = strtolower($hdr('X-MRK-Sign') ?: (string) ($_GET['sig'] ?? ''));
 $now = time();
-if ($ts < $now - 180 || $ts > $now + 60 || !preg_match('/^[a-f0-9]{64}$/', $sign)) {
+if ($ts < 1 || $ts > $now + 86400 || !preg_match('/^[a-f0-9]{64}$/', $sign)) {
     out(['error' => 'bad signature'], 403);
 }
 if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {

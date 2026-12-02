@@ -21,10 +21,20 @@ post() {
   tmp=$(mktemp)
   extra=()
   ts=$(date +%s)
-  sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -hmac "$KEY" -hex 2>/dev/null | awk '{print $NF}')
+  sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -hmac "$KEY" 2>/dev/null | awk 'NF{line=$NF} END{print line}')
+  sig=$(printf '%s' "$sig" | tr -d '[:space:]' | tr 'A-F' 'a-f')
+  case "$sig" in
+    *=*) sig=${sig##*=} ;;
+  esac
+  sig=$(printf '%s' "$sig" | tr -cd '0-9a-f')
+  if [ "${#sig}" -ne 64 ]; then
+    sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -mac HMAC -macopt "key:${KEY}" 2>/dev/null | awk 'NF{line=$NF} END{print line}')
+    sig=$(printf '%s' "$sig" | tr -d '[:space:]' | tr 'A-F' 'a-f' | tr -cd '0-9a-f')
+  fi
   curl --help all 2>/dev/null | grep -q -- '--post301' && extra+=(--post301 --post302 --post303)
   code=$(curl -sS -m 25 -L "${extra[@]}" -o "$tmp" -w '%{http_code}' -X POST \
-    -H "X-API-Key: $KEY" -H "X-MRK-Ts: $ts" -H "X-MRK-Sign: $sig" -H "Content-Type: application/json" -d "$1" "$URL" 2>"$tmp.err") || code=000
+    -H "X-API-Key: $KEY" -H "X-MRK-Ts: $ts" -H "X-MRK-Sign: $sig" -H "Content-Type: application/json" \
+    -d "$1" "${URL}?ts=${ts}&sig=${sig}" 2>"$tmp.err") || code=000
   body=$(head -c 180 "$tmp" 2>/dev/null | tr '\n' ' ')
   rm -f "$tmp" "$tmp.err"
   if [ "$code" = "200" ]; then
