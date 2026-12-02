@@ -175,6 +175,22 @@ html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
 .srv h3 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--off)); box-shadow: 0 0 8px var(--c, transparent) }
 .tag { margin-inline-start: auto; color: var(--c, var(--mut)); font-weight: 600; font-size: .8rem }
+.grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: -6px -6px -6px 0;
+    color: var(--mut);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none
+}
+.srv.hold { opacity: .72; outline: 2px solid var(--ac) }
+body.sorting { user-select: none }
+body.sorting .grip { cursor: grabbing }
 .host { color: var(--mut); font-size: .8rem; direction: ltr; text-align: start; margin: 4px 0 2px; overflow-wrap: anywhere }
 
 .meter { margin: 8px 0; font-size: .8rem }

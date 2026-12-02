@@ -171,6 +171,7 @@ function ensure_schema(): void
         os_family VARCHAR(40) NOT NULL DEFAULT '',
         last_seen INT UNSIGNED NOT NULL DEFAULT 0,
         created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        sort_order INT NOT NULL DEFAULT 0,
         UNIQUE KEY api_key (api_key)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $db->exec("CREATE TABLE IF NOT EXISTS metrics (
@@ -200,6 +201,7 @@ function ensure_schema(): void
     mrk_add_col('servers', 'os_family', "ALTER TABLE servers ADD os_family VARCHAR(40) NOT NULL DEFAULT ''");
     mrk_add_col('servers', 'ingest_ts', 'ALTER TABLE servers ADD ingest_ts INT UNSIGNED NOT NULL DEFAULT 0');
     mrk_add_col('servers', 'power', "ALTER TABLE servers ADD power VARCHAR(8) NOT NULL DEFAULT ''");
+    mrk_add_col('servers', 'sort_order', 'ALTER TABLE servers ADD sort_order INT NOT NULL DEFAULT 0');
     mrk_add_col('servers', 'services', 'ALTER TABLE servers ADD services MEDIUMTEXT NULL');
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
     mrk_widen_ip();
@@ -579,7 +581,7 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
 function server_list(bool $withKey = false): array
 {
     ensure_schema();
-    $rows = db()->query('SELECT * FROM servers ORDER BY id DESC')->fetchAll();
+    $rows = db()->query('SELECT * FROM servers ORDER BY sort_order ASC, id DESC')->fetchAll();
     $out = [];
     $counts = ['all' => 0, 'good' => 0, 'warning' => 0, 'critical' => 0, 'offline' => 0, 'pending' => 0];
     foreach ($rows as $s) {

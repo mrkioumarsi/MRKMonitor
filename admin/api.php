@@ -85,6 +85,31 @@ if ($a === 'dash') {
     out(server_list(false));
 }
 
+if ($a === 'order') {
+    ensure_schema();
+    $ids = [];
+    foreach (explode(',', (string) ($_POST['ids'] ?? '')) as $bit) {
+        $id = (int) $bit;
+        if ($id > 0 && !in_array($id, $ids, true)) {
+            $ids[] = $id;
+        }
+    }
+    if (!$ids) {
+        out(['error' => 'Invalid request'], 400);
+    }
+    $own = array_map('intval', $db->query('SELECT id FROM servers')->fetchAll(PDO::FETCH_COLUMN));
+    $st = $db->prepare('UPDATE servers SET sort_order = ? WHERE id = ?');
+    $n = 1;
+    foreach ($ids as $id) {
+        if (!in_array($id, $own, true)) {
+            continue;
+        }
+        $st->execute([$n, $id]);
+        $n++;
+    }
+    out(['ok' => 1]);
+}
+
 if ($a === 'detail') {
     $st = $db->prepare('SELECT * FROM servers WHERE id = ?');
     $st->execute([(int) ($_POST['id'] ?? 0)]);
@@ -116,7 +141,9 @@ if ($a === 'add') {
         out(['error' => 'Hostname and address are required'], 400);
     }
     $key = bin2hex(random_bytes(24));
-    $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, interval_sec, created_at) VALUES (?,?,?,?,?,?,?)')->execute([
+    ensure_schema();
+    $min = (int) $db->query('SELECT COALESCE(MIN(sort_order), 1) FROM servers')->fetchColumn();
+    $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, interval_sec, created_at, sort_order) VALUES (?,?,?,?,?,?,?,?)')->execute([
         $host,
         $host,
         $addr,
@@ -124,6 +151,7 @@ if ($a === 'add') {
         $key,
         2,
         time(),
+        $min - 1,
     ]);
     out(['ok' => 1, 'id' => (int) $db->lastInsertId(), 'key' => $key, 'base' => site_url(), 'interval' => 2]);
 }
