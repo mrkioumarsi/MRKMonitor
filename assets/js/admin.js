@@ -85,8 +85,7 @@ $(function () {
   const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
   const IV = [[60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
   const installCmd = (base, key, every) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=' + every + '" | sudo bash';
-  const cmdOf = (base, key, every) => installCmd(base, key, every)
-    + '\nsudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
+  const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
     const ok = () => toast('Copied');
     if (navigator.clipboard && window.isSecureContext) {
@@ -192,40 +191,77 @@ $(function () {
     $('body').append($box);
   }
 
+  let current = null;
+  function liveBody() {
+    return '<div class="grid2">'
+      + '<div class="mini">CPU<b id="m-cpu"></b></div>'
+      + '<div class="mini">Memory<b id="m-mem"></b><span id="m-memq"></span></div>'
+      + '<div class="mini">Swap<b id="m-swap"></b></div>'
+      + '<div class="mini">Disk<b id="m-disk"></b><span id="m-diskq"></span></div>'
+      + '<div class="mini">Load<b id="m-load"></b><span id="m-cores"></span></div>'
+      + '<div class="mini">Uptime<b id="m-up"></b></div></div>'
+      + '<p>CPU</p><canvas class="spark" id="c1"></canvas><p>Memory</p><canvas class="spark" id="c2"></canvas>'
+      + '<p>Running services (<span id="m-svc-n">0</span>)</p><div class="svc" id="svc"></div>';
+  }
   function paintServer(s) {
-    const m = s.m;
-    let body = '<p class="wait">Waiting for the first report</p>';
-    if (m) {
-      body = '<div class="grid2">'
-        + '<div class="mini">CPU<b>' + (+m.cpu).toFixed(1) + '%</b></div>'
-        + '<div class="mini">Memory<b>' + pc(m.mem_used, m.mem_total) + '%</b>' + fb(m.mem_used) + ' / ' + fb(m.mem_total) + '</div>'
-        + '<div class="mini">Swap<b>' + pc(m.swap_used, m.swap_total) + '%</b></div>'
-        + '<div class="mini">Disk<b>' + pc(m.disk_used, m.disk_total) + '%</b>' + fb(m.disk_used) + ' / ' + fb(m.disk_total) + '</div>'
-        + '<div class="mini">Load<b>' + (+m.load1).toFixed(2) + ' ' + (+m.load5).toFixed(2) + ' ' + (+m.load15).toFixed(2) + '</b>' + m.cores + ' cores</div>'
-        + '<div class="mini">Uptime<b>' + uptime(m.uptime) + '</b></div></div>'
-        + '<p>CPU</p><canvas class="spark" id="c1"></canvas><p>Memory</p><canvas class="spark" id="c2"></canvas>'
-        + '<p>Running services (' + (s.services || []).length + ')</p><div class="svc">'
-        + (s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('')
-        + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join('') + '</div>';
+    current = s;
+    const y = window.scrollY;
+    if (!$('#srv').length) {
+      $('#main').html('<article class="glass pad" id="srv"><p><a class="btn" href="./"><i class="fa-solid fa-arrow-left"></i> Dashboard</a></p>'
+        + '<h2><span id="shost"></span> <small id="shealth" style="color:var(--mut)"></small></h2>'
+        + '<p class="host" id="shostline"></p><div id="sbody"></div>'
+        + '<p>Install command</p><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
+        + '<p>Agent commands</p><code class="sel" id="ocmd"></code>'
+        + '<p>API key</p><div class="copyline"><code class="sel" id="skey"></code><button class="btn" type="button" id="kcopy"><i class="fa-solid fa-copy"></i> Copy</button><button class="btn" type="button" id="rekey">New key</button></div>'
+        + '<button class="btn red" id="del" type="button">Delete server</button></article>');
+      $('#icopy').on('click', () => copyText($('#icmd').text()));
+      $('#kcopy').on('click', () => copyText($('#skey').text()));
+      $('#rekey').on('click', () => {
+        const run = code => api({ action: 'rekey', id: cfg.id, code: code || '' }).done(r => {
+          if (current) {
+            current.key = r.key;
+            current.base = r.base || current.base;
+            current.interval_sec = r.interval || current.interval_sec;
+            paintServer(current);
+          }
+          toast('API key changed. Run the install command again.');
+        });
+        if (cfg.totp) askCode('New API key', (code, $box) => run(code).done(() => $box.remove()));
+        else if (confirm('Generate a new API key? The current agent stops until you install it again.')) run('');
+      });
+      $('#del').on('click', () => {
+        const run = code => api({ action: 'delete', id: cfg.id, code: code || '' }).done(() => { location.href = './'; });
+        if (cfg.totp) askCode('Delete server', (code, $box) => run(code).done(() => $box.remove()));
+        else if (confirm('Delete this server and its data?')) run('');
+      });
     }
-    $('#title').text(s.host || s.name);
-    $('#main').html('<article class="glass pad"><p><a class="btn" href="./"><i class="fa-solid fa-arrow-left"></i> Dashboard</a></p>'
-      + '<h2>' + esc(s.host || s.name) + ' <small style="color:var(--mut)">' + esc(HL[s.health] || '') + '</small></h2>'
-      + '<p class="host">' + esc(s.ip) + ' · ' + esc(s.os_family || '') + (s.os ? ' · ' + esc(s.os) : '') + '</p>'
-      + body
-      + '<p>API key</p><code class="sel">' + esc(s.key) + '</code>'
-      + '<p>Agent commands</p><code class="sel">' + esc(cmdOf(s.base, s.key, s.interval_sec || 60)) + '</code>'
-      + '<button class="btn red" id="del" type="button">Delete server</button></article>');
+    const m = s.m;
+    $('#title, #shost').text(s.host || s.name);
+    $('#shealth').text(HL[s.health] || '');
+    $('#shostline').text([s.ip, s.os_family || '', s.os || ''].filter(Boolean).join(' · '));
+    $('#icmd').text(installCmd(s.base, s.key, s.interval_sec || 60));
+    $('#ocmd').text(agentCmds);
+    $('#skey').text(s.key || '');
+    const mode = m ? 'live' : 'wait';
+    if ($('#sbody').attr('data-mode') !== mode) {
+      $('#sbody').attr('data-mode', mode).html(m ? liveBody() : '<p class="wait">Waiting for the first report</p>');
+    }
     if (m) {
+      $('#m-cpu').text((+m.cpu).toFixed(1) + '%');
+      $('#m-mem').text(pc(m.mem_used, m.mem_total) + '%');
+      $('#m-memq').text(fb(m.mem_used) + ' / ' + fb(m.mem_total));
+      $('#m-swap').text(pc(m.swap_used, m.swap_total) + '%');
+      $('#m-disk').text(pc(m.disk_used, m.disk_total) + '%');
+      $('#m-diskq').text(fb(m.disk_used) + ' / ' + fb(m.disk_total));
+      $('#m-load').text((+m.load1).toFixed(2) + ' ' + (+m.load5).toFixed(2) + ' ' + (+m.load15).toFixed(2));
+      $('#m-cores').text(m.cores + ' cores');
+      $('#m-up').text(uptime(m.uptime));
+      $('#m-svc-n').text((s.services || []).length);
+      $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
       spark($('#c1')[0], s.history, 'cpu', '#6c5ce7');
       spark($('#c2')[0], s.history, 'mem', '#00b4d8');
     }
-
-    $('#del').on('click', () => {
-      const run = code => api({ action: 'delete', id: s.id, code: code || '' }).done(() => { location.href = './'; });
-      if (cfg.totp) askCode('Delete server', (code, $box) => run(code).done(() => $box.remove()));
-      else if (confirm('Delete this server and its data?')) run('');
-    });
+    window.scrollTo(window.scrollX, y);
   }
 
   if (cfg.page === 'server') {
@@ -292,7 +328,7 @@ $(function () {
     const bits = [];
     if (s.os_family || s.os) bits.push(s.os_family || s.os);
     if (s.ip) bits.push(s.ip);
-    if (s.last_seen) bits.push(ago(s.last_seen));
+    if (s.m) bits.push('up ' + uptime(s.m.uptime));
     if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
     return bits.map(esc).join(' · ');
   }
@@ -324,35 +360,44 @@ $(function () {
     return '<div class="glass pad stat ' + tone + '"><span class="ic"><i class="fa-solid ' + icon + '"></i></span><span><small>' + label + '</small><b>' + n + '</b></span></div>';
   }
   function paintList(r) {
+    const y = window.scrollY;
     const c = r.counts || {};
-    const stats = '<div class="stats">'
-      + stat('all', 'fa-server', 'All', c.all || 0)
-      + stat('good', 'fa-circle-check', 'Healthy', c.good || 0)
-      + stat('warn', 'fa-triangle-exclamation', 'Warning', c.warning || 0)
-      + stat('bad', 'fa-circle-exclamation', 'Critical', c.critical || 0)
-      + stat('off', 'fa-plug-circle-xmark', 'Offline', c.offline || 0)
-      + stat('wait', 'fa-hourglass-half', 'Pending', c.pending || 0)
-      + '</div>';
-    let $cards = $('#cards');
-    if (!$('#stats').length) $('#main').html('<div id="stats"></div><div class="cards" id="cards"></div>');
-    $('#stats').html(stats);
-    $cards = $('#cards');
+    if (!$('#stats').length) {
+      $('#main').html('<div id="stats"><div class="stats">'
+        + stat('all', 'fa-server', 'All', 0)
+        + stat('good', 'fa-circle-check', 'Healthy', 0)
+        + stat('warn', 'fa-triangle-exclamation', 'Warning', 0)
+        + stat('bad', 'fa-circle-exclamation', 'Critical', 0)
+        + stat('off', 'fa-plug-circle-xmark', 'Offline', 0)
+        + stat('wait', 'fa-hourglass-half', 'Pending', 0)
+        + '</div></div><div class="cards" id="cards"></div>');
+    }
+    const nums = [c.all || 0, c.good || 0, c.warning || 0, c.critical || 0, c.offline || 0, c.pending || 0];
+    $('#stats b').each(function (i) { if (this.textContent !== String(nums[i])) this.textContent = nums[i]; });
+    const $cards = $('#cards');
     const list = r.servers || [];
     if (!list.length) {
-      $cards.html('<div class="glass pad empty">No servers yet.</div>');
+      if (!$cards.children('.empty').length) $cards.html('<div class="glass pad empty">No servers yet.</div>');
+      window.scrollTo(window.scrollX, y);
       return;
     }
-    $cards.find('.empty').remove();
+    $cards.children('.empty').remove();
     const keep = {};
     list.forEach(s => {
       keep[s.id] = 1;
-      let $a = $cards.find('.srv[data-id="' + s.id + '"]');
+      let $a = $cards.children('.srv[data-id="' + s.id + '"]');
       const fresh = !$a.length;
       if (fresh) $a = $(cardShell(s));
       fillCard($a, s, fresh);
-      $cards.append($a);
+      if (fresh) $cards.append($a);
     });
-    $cards.find('.srv').each(function () { if (!keep[$(this).data('id')]) $(this).remove(); });
+    $cards.children('.srv').each(function () { if (!keep[$(this).data('id')]) $(this).remove(); });
+    list.forEach((s, i) => {
+      const el = $cards.children('.srv[data-id="' + s.id + '"]')[0];
+      const at = $cards.children('.srv')[i];
+      if (el && el !== at) $cards[0].insertBefore(el, at || null);
+    });
+    window.scrollTo(window.scrollX, y);
   }
 
   function addBox() {

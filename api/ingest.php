@@ -35,12 +35,52 @@ if (!preg_match('/^[a-f0-9]{48}$/', $key)) {
     out(['error' => 'invalid key'], 403);
 }
 
-$st = db()->prepare('SELECT id, interval_sec FROM servers WHERE api_key = ?');
+$ts = (int) ($_SERVER['HTTP_X_MRK_TS'] ?? 0);
+$sign = strtolower((string) ($_SERVER['HTTP_X_MRK_SIGN'] ?? ''));
+$now = time();
+if ($ts < $now - 180 || $ts > $now + 60 || !preg_match('/^[a-f0-9]{64}$/', $sign)) {
+    out(['error' => 'bad signature'], 403);
+}
+if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {
+    out(['error' => 'bad signature'], 403);
+}
+
+$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts FROM servers WHERE api_key = ?');
 $st->execute([$key]);
 $sv = $st->fetch();
 if (!$sv) {
     out(['error' => 'invalid key'], 403);
 }
+if ($ts <= (int) $sv['ingest_ts']) {
+    out(['error' => 'stale report'], 409);
+}
+$gap = max(20, (int) floor(((int) $sv['interval_sec']) / 3));
+if ((int) $sv['last_seen'] > 0 && ($now - (int) $sv['last_seen']) < $gap) {
+    db()->prepare('UPDATE servers SET ingest_ts = ? WHERE id = ?')->execute([$ts, (int) $sv['id']]);
+    out(['ok' => 1, 'interval' => (int) $sv['interval_sec']]);
+}
+$num = static function ($v, float $min, float $max): float {
+    if (!is_numeric($v)) {
+        return $min;
+    }
+    $n = (float) $v;
+    if (!is_finite($n)) {
+        return $min;
+    }
+    return max($min, min($max, $n));
+};
+$cpu = $num($d['cpu'] ?? 0, 0, 100);
+$load1 = $num($d['load1'] ?? 0, 0, 10000);
+$load5 = $num($d['load5'] ?? 0, 0, 10000);
+$load15 = $num($d['load15'] ?? 0, 0, 10000);
+$cores = (int) $num($d['cores'] ?? 0, 0, 1024);
+$memTotal = (int) $num($d['mem_total'] ?? 0, 0, 900000000000);
+$memUsed = (int) min($memTotal, $num($d['mem_used'] ?? 0, 0, 900000000000));
+$swapTotal = (int) $num($d['swap_total'] ?? 0, 0, 900000000000);
+$swapUsed = (int) min($swapTotal, $num($d['swap_used'] ?? 0, 0, 900000000000));
+$diskTotal = (int) $num($d['disk_total'] ?? 0, 0, 900000000000000);
+$diskUsed = (int) min($diskTotal, $num($d['disk_used'] ?? 0, 0, 900000000000000));
+$uptime = (int) $num($d['uptime'] ?? 0, 0, 20 * 365 * 86400);
 
 $unit = static function (string $name): bool {
     return (bool) preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $name);
@@ -49,32 +89,31 @@ $services = array_values(array_filter(array_map('strval', is_array($d['services'
 $failed = array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : []), $unit));
 $services = array_slice($services, 0, 400);
 $failed = array_slice($failed, 0, 100);
-$now = time();
-
 try {
 db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     ->execute([
         (int) $sv['id'],
         $now,
-        (float) ($d['cpu'] ?? 0),
-        (float) ($d['load1'] ?? 0),
-        (float) ($d['load5'] ?? 0),
-        (float) ($d['load15'] ?? 0),
-        (int) ($d['cores'] ?? 0),
-        (int) ($d['mem_total'] ?? 0),
-        (int) ($d['mem_used'] ?? 0),
-        (int) ($d['swap_total'] ?? 0),
-        (int) ($d['swap_used'] ?? 0),
-        (int) ($d['disk_total'] ?? 0),
-        (int) ($d['disk_used'] ?? 0),
-        (int) ($d['uptime'] ?? 0),
+        $cpu,
+        $load1,
+        $load5,
+        $load15,
+        $cores,
+        $memTotal,
+        $memUsed,
+        $swapTotal,
+        $swapUsed,
+        $diskTotal,
+        $diskUsed,
+        $uptime,
         count($services),
         count($failed),
         json_encode($services, JSON_UNESCAPED_UNICODE),
         json_encode($failed, JSON_UNESCAPED_UNICODE),
     ]);
-db()->prepare('UPDATE servers SET last_seen = ?, os = ? WHERE id = ?')->execute([
+db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ? WHERE id = ?')->execute([
     $now,
+    $ts,
     substr((string) ($d['os'] ?? ''), 0, 120),
     (int) $sv['id'],
 ]);

@@ -198,6 +198,7 @@ function ensure_schema(): void
     mrk_add_col('admins', 'totp_secret', "ALTER TABLE admins ADD totp_secret VARCHAR(64) NOT NULL DEFAULT ''");
     mrk_add_col('admins', 'totp_on', 'ALTER TABLE admins ADD totp_on TINYINT(1) NOT NULL DEFAULT 0');
     mrk_add_col('servers', 'os_family', "ALTER TABLE servers ADD os_family VARCHAR(40) NOT NULL DEFAULT ''");
+    mrk_add_col('servers', 'ingest_ts', 'ALTER TABLE servers ADD ingest_ts INT UNSIGNED NOT NULL DEFAULT 0');
     mrk_widen_ip();
 }
 

@@ -17,12 +17,14 @@ num() {
 }
 arr() { awk 'BEGIN{printf "["} $1 ~ /^[A-Za-z0-9_.:@+-]+$/ {printf "%s\"%s\"",(n++?",":""),$1} END{printf "]"}'; }
 post() {
-  local tmp code extra body
+  local tmp code extra body ts sig
   tmp=$(mktemp)
   extra=()
+  ts=$(date +%s)
+  sig=$(printf '%s' "${ts}.$1" | openssl dgst -sha256 -hmac "$KEY" -hex 2>/dev/null | awk '{print $NF}')
   curl --help all 2>/dev/null | grep -q -- '--post301' && extra+=(--post301 --post302 --post303)
   code=$(curl -sS -m 25 -L "${extra[@]}" -o "$tmp" -w '%{http_code}' -X POST \
-    -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d "$1" "$URL" 2>"$tmp.err") || code=000
+    -H "X-API-Key: $KEY" -H "X-MRK-Ts: $ts" -H "X-MRK-Sign: $sig" -H "Content-Type: application/json" -d "$1" "$URL" 2>"$tmp.err") || code=000
   body=$(head -c 180 "$tmp" 2>/dev/null | tr '\n' ' ')
   rm -f "$tmp" "$tmp.err"
   if [ "$code" = "200" ]; then

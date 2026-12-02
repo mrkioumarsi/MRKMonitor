@@ -143,6 +143,26 @@ if ($a === 'interval') {
     out(['ok' => 1]);
 }
 
+if ($a === 'rekey') {
+    if ((int) $admin['totp_on'] === 1 && !totp_check((string) $admin['totp_secret'], (string) ($_POST['code'] ?? ''))) {
+        $wait = lock_fail('login');
+        if ($wait > 0) {
+            out(['error' => 'Too many attempts', 'wait' => $wait], 429);
+        }
+        out(['error' => 'Authenticator code is wrong'], 401);
+    }
+    $id = (int) ($_POST['id'] ?? 0);
+    $st = $db->prepare('SELECT id, interval_sec FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    $sv = $st->fetch();
+    if (!$sv) {
+        out(['error' => 'Not found'], 404);
+    }
+    $key = bin2hex(random_bytes(24));
+    $db->prepare('UPDATE servers SET api_key = ?, ingest_ts = 0 WHERE id = ?')->execute([$key, $id]);
+    out(['ok' => 1, 'key' => $key, 'base' => site_url(), 'interval' => (int) $sv['interval_sec']]);
+}
+
 if ($a === 'delete') {
     if ((int) $admin['totp_on'] === 1 && !totp_check((string) $admin['totp_secret'], (string) ($_POST['code'] ?? ''))) {
         $wait = lock_fail('login');
