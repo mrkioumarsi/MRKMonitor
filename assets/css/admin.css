@@ -53,20 +53,20 @@
 .content { min-width: 0; container-type: inline-size; container-name: panel }
 .part { margin-bottom: 14px }
 
-.stats, .cards { display: grid; gap: 12px }
-.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px }
+.stats, .cards { display: grid; gap: 10px; min-width: 0 }
+.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 10px }
 .cards { grid-template-columns: 1fr }
 
-.stat { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 16px 18px }
+.stat { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px }
 .stat > span:last-child { min-width: 0 }
 .stat .ic {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
     display: grid;
     place-items: center;
     flex: none;
-    font-size: 1.4rem;
+    font-size: 1.05rem;
     color: var(--tone, var(--ac));
     background: color-mix(in srgb, var(--tone, var(--ac)) 18%, transparent)
 }
@@ -76,7 +76,7 @@
 .stat.bad { --tone: var(--bad) }
 .stat.off { --tone: var(--off) }
 .stat.wait { --tone: var(--ac2) }
-.stat b { display: block; font-size: 1.45rem; line-height: 1.1; margin-top: 2px }
+.stat b { display: block; font-size: 1.15rem; line-height: 1.1; margin-top: 1px }
 .stat small { color: var(--mut); white-space: nowrap }
 @container panel (min-width: 640px) {
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
@@ -84,17 +84,38 @@
 @container panel (min-width: 1100px) {
     .stats { grid-template-columns: repeat(6, minmax(0, 1fr)) }
 }
-@container panel (min-width: 1320px) {
+@container panel (min-width: 680px) {
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
 .part > select { display: block; margin-bottom: 6px }
 .part > .btn { margin-top: 22px }
 .titleline { display: flex; align-items: center; gap: 12px }
 .titleline h2 { margin: 0 }
-.titleline .sw { margin: 0 }
+.authline { width: fit-content; max-width: 100%; margin: 0 0 8px; gap: 10px }
+.authline h2 { order: -1; margin: 0 }
+.authline input { inset-inline-start: auto; inset-inline-end: 0 }
+.filepick {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border: 1px dashed rgba(27, 26, 46, .28);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--ac) 6%, var(--card));
+    cursor: pointer
+}
+html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
+.filepick:hover { border-color: var(--ac) }
+.filepick .pick { width: 48px; height: 48px; margin: 0; border-radius: 14px; box-shadow: var(--sh) }
+.filepick input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.filepick .fp-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.filepick .fp-txt span { color: var(--mut); font-size: .78rem }
+.filepick .fp-txt b { font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .pick { width: 48px; height: 48px; border-radius: 12px; object-fit: cover; display: block; margin: 6px 0 }
-.gauges { display: flex; justify-content: center; align-items: flex-start; gap: 28px; margin-top: 16px }
-.gauge { position: relative; width: 128px; flex: 0 0 128px; text-align: center }
+.gauges { display: flex; justify-content: center; align-items: flex-start; gap: 12px; margin-top: 8px; min-width: 0; width: 100% }
+.gauge { position: relative; flex: 1 1 0; width: auto; max-width: 128px; min-width: 0; text-align: center }
 .gauge svg { width: 100%; height: auto; display: block }
 .gauge circle {
     fill: none;
@@ -106,41 +127,43 @@
 .gauge .track { stroke: rgba(127, 127, 140, .28); stroke-dasharray: 175.93 251.33 }
 .gauge .val {
     stroke: var(--good);
-    transition: stroke-dasharray 1.15s cubic-bezier(.22, 1, .36, 1), stroke .6s ease
+    transition: stroke-dasharray 1.15s cubic-bezier(.22, 1, .36, 1), stroke 1.15s cubic-bezier(.22, 1, .36, 1)
 }
-.gauge .val[data-hot=warn] { stroke: var(--warn) }
-.gauge .val[data-hot=bad] { stroke: var(--bad) }
 .gauge .mid {
     position: absolute;
     left: 0;
     right: 0;
-    top: 0;
-    bottom: 18%;
+    top: 6%;
+    bottom: 16%;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 1px;
     pointer-events: none;
-    font-size: .78rem;
+    font-size: .72rem;
     font-weight: 700
 }
-.gauge .mid i { font-size: .95rem; color: var(--ac) }
-.gauge small { display: block; margin-top: 6px; color: var(--tx); font-size: .85rem; font-weight: 700 }
+.gauge .mid i { font-size: .85rem; color: var(--ac) }
+.gauge small { display: block; margin-top: 0; color: var(--tx); font-size: .8rem; font-weight: 700; line-height: 1.1 }
 
 .srv {
     display: block;
-    padding: 16px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 14px;
     cursor: pointer;
-    color: inherit
+    color: inherit;
+    overflow: hidden
 }
 .qr { width: 180px; margin: 8px 0 }
 .qr svg { width: 100%; height: auto; border-radius: 12px }
 
-.srv h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem }
+.srv h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem; min-width: 0 }
+.srv h3 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--off)); box-shadow: 0 0 8px var(--c, transparent) }
 .tag { margin-inline-start: auto; color: var(--c, var(--mut)); font-weight: 600; font-size: .8rem }
-.host { color: var(--mut); font-size: .8rem; direction: ltr; text-align: start; margin: 4px 0 10px }
+.host { color: var(--mut); font-size: .8rem; direction: ltr; text-align: start; margin: 4px 0 2px; overflow-wrap: anywhere }
 
 .meter { margin: 8px 0; font-size: .8rem }
 .meter .t { display: flex; justify-content: space-between; color: var(--mut); margin-bottom: 3px }
@@ -297,4 +320,8 @@ canvas.spark { width: 100%; height: 120px; background: var(--bg1); border-radius
     body.nav-open .side { transform: translate3d(0, 0, 0) }
     body:not(.nav-open) .side { pointer-events: none }
     #actions #add { display: none }
+    .cards { grid-template-columns: 1fr }
+    html, body, .shell, .content, .cards, .srv { max-width: 100% }
+    html, body { overflow-x: hidden }
+    .srv { padding: 12px }
 }

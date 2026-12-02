@@ -263,17 +263,26 @@ $(function () {
     return val + ' ' + (c - val);
   }
   function gaugeBox(key, icon, label) {
-    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><small>—</small></div>';
+    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><small>—</small></div>';
+  }
+  function heatColor(p) {
+    const g = [31, 157, 85], o = [224, 138, 0], r = [226, 59, 50];
+    const mix = (a, b, u) => a.map((v, i) => Math.round(v + (b[i] - v) * u));
+    const t = Math.max(0, Math.min(1, p / 100));
+    const c = t < 0.5 ? mix(g, o, t / 0.5) : mix(o, r, (t - 0.5) / 0.5);
+    return 'rgb(' + c.join(',') + ')';
   }
   function setGauge($g, pct, usage) {
     const p = Math.max(0, Math.min(100, +pct || 0));
-    $g.find('.val').css('stroke-dasharray', arcOf(p)).attr('data-hot', p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok');
-    $g.find('small').text(usage);
+    const color = heatColor(p);
+    $g.find('.val').css({ strokeDasharray: arcOf(p), stroke: color });
+    $g.find('small').text(usage).css('color', color);
   }
   function metaLine(s) {
-    const bits = [s.ip || ''];
-    if (s.last_seen) bits.push(ago(s.last_seen));
+    const bits = [];
     if (s.os_family || s.os) bits.push(s.os_family || s.os);
+    if (s.ip) bits.push(s.ip);
+    if (s.last_seen) bits.push(ago(s.last_seen));
     if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
     return bits.map(esc).join(' · ');
   }
@@ -368,6 +377,18 @@ $(function () {
     $('body').append($box);
   }
 
+  function filePick(name, label, src) {
+    const $img = $('<img class="pick" alt="">').attr('src', src);
+    const $file = $('<b>').text('Choose image');
+    const $input = $('<input type="file" accept="image/png,image/jpeg,image/webp">').attr('name', name).on('change', function () {
+      const file = this.files && this.files[0];
+      $file.text(file ? file.name : 'Choose image');
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      $img.attr('src', url);
+    });
+    return $('<label class="filepick">').append($img, $('<span class="fp-txt">').append($('<span>').text(label), $file), $input);
+  }
   function settings() {
     api({ action: 'settings' }).done(r => {
       const row = r.row || {};
@@ -395,7 +416,7 @@ $(function () {
       const $extra = $('<div>');
       const $input = $('<input type="checkbox">').prop('checked', saved).attr('aria-label', 'Google Authenticator');
       const $totp = $('<form class="glass pad part">').append(
-        $('<div class="titleline">').append($('<label class="sw">').append($input, $('<i>')), $('<h2>').text('Google Authenticator')),
+        $('<label class="sw authline">').append($input, $('<i>'), $('<h2>').text('Google Authenticator')),
         $hint,
         $extra
       );
@@ -446,8 +467,8 @@ $(function () {
           field('app_name', 'App name', row.app_name || 'MRKMonitor'),
           field('short_name', 'Short name', row.short_name || 'Monitor'),
           field('theme_color', 'Color', row.theme_color || '#6c5ce7').find('input').attr('type', 'color').end(),
-          $('<label class="f">').append($('<span>').text('App icon'), $('<img class="pick" alt="">').attr('src', r.logo || 'assets/icon.svg'), $('<input type="file" name="app_icon" accept="image/png,image/jpeg,image/webp">')),
-          $('<label class="f">').append($('<span>').text('Favicon'), $('<img class="pick" alt="">').attr('src', r.favicon || 'assets/icon.svg'), $('<input type="file" name="favicon" accept="image/png,image/jpeg,image/webp">'))
+          filePick('app_icon', 'App icon', r.logo || 'assets/icon.svg'),
+          filePick('favicon', 'Favicon', r.favicon || 'assets/icon.svg')
         ]),
         form('general', 'Timezone', [$('<select name="tz">').append((r.zones || []).map(z => $('<option>').val(z.id).text(z.label).prop('selected', z.id === (row.tz || 'UTC'))))]),
         $totp,
