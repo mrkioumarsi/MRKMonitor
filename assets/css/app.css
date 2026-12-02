@@ -133,6 +133,14 @@ body:has(.bar) .wrap { padding-bottom: 120px }
     cursor: pointer;
     white-space: nowrap
 }
+.btn:not(.pri):not(.red) {
+    border-color: rgba(27, 26, 46, .28);
+    background: #fff
+}
+html[data-theme=dark] .btn:not(.pri):not(.red) {
+    border-color: rgba(255, 255, 255, .32);
+    background: var(--card)
+}
 
 .btn.pri {
     border-color: transparent;

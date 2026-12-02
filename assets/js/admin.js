@@ -79,8 +79,8 @@ $(function () {
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
   const IV = [[60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
-  const installCmd = (base, key) => 'curl -fsSL ' + base + '/agent/install.sh | sudo bash -s -- install ' + base + ' ' + key;
-  const cmdOf = (base, key) => installCmd(base, key)
+  const installCmd = (base, key, every) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=' + every + '" | sudo bash';
+  const cmdOf = (base, key, every) => installCmd(base, key, every)
     + '\nsudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
     const ok = () => toast('Copied');
@@ -203,20 +203,19 @@ $(function () {
         + (s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('')
         + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join('') + '</div>';
     }
-    const iv = '<label class="f"><span>Report interval</span><select id="iv">' + IV.map(o => '<option value="' + o[0] + '"' + (o[0] == s.interval_sec ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
     $('#title').text(s.host || s.name);
     $('#main').html('<article class="glass pad"><p><a class="btn" href="./"><i class="fa-solid fa-arrow-left"></i> Dashboard</a></p>'
       + '<h2>' + esc(s.host || s.name) + ' <small style="color:var(--mut)">' + esc(HL[s.health] || '') + '</small></h2>'
       + '<p class="host">' + esc(s.ip) + ' · ' + esc(s.os_family || '') + (s.os ? ' · ' + esc(s.os) : '') + '</p>'
-      + body + iv
+      + body
       + '<p>API key</p><code class="sel">' + esc(s.key) + '</code>'
-      + '<p>Agent commands</p><code class="sel">' + esc(cmdOf(s.base, s.key)) + '</code>'
+      + '<p>Agent commands</p><code class="sel">' + esc(cmdOf(s.base, s.key, s.interval_sec || 60)) + '</code>'
       + '<button class="btn red" id="del" type="button">Delete server</button></article>');
     if (m) {
       spark($('#c1')[0], s.history, 'cpu', '#6c5ce7');
       spark($('#c2')[0], s.history, 'mem', '#00b4d8');
     }
-    $('#iv').on('change', function () { api({ action: 'interval', id: s.id, interval: this.value }); });
+
     $('#del').on('click', () => {
       const run = code => api({ action: 'delete', id: s.id, code: code || '' }).done(() => { location.href = './'; });
       if (cfg.totp) askCode('Delete server', (code, $box) => run(code).done(() => $box.remove()));
@@ -285,6 +284,7 @@ $(function () {
       field('host', 'Hostname', ''),
       field('ip', 'IP or domain', ''),
       $('<label class="f">').append($('<span>').text('Linux family'), $('<select name="os_family" required>').html('<option value="">Choose</option>' + opts)),
+      $('<label class="f">').append($('<span>').text('Send logs every'), $('<select name="interval">').html(IV.map(o => '<option value="' + o[0] + '"' + (o[0] === 300 ? ' selected' : '') + '>' + o[1] + '</option>').join(''))),
       $('<div class="btns">').append($('<button class="btn pri" type="submit">').text('Save'), $('<button class="btn" type="button" id="add-x">').text('Cancel'))
     ));
     $box.on('click', e => { if (e.target === $box[0]) $box.remove(); });
@@ -292,7 +292,7 @@ $(function () {
     $box.find('form').on('submit', function (e) {
       e.preventDefault();
       api($(this).serialize() + '&action=add').done(r => {
-        const cmd = installCmd(r.base, r.key);
+        const cmd = installCmd(r.base, r.key, r.interval || 300);
         $box.find('form').addClass('cmd').empty().append(
           $('<h2>').text('Add server'),
           $('<p>').text('Install command'),
@@ -329,32 +329,34 @@ $(function () {
         return $f;
       };
       const saved = !!r.totp;
-      const $hint = $('<p class="muted">').text(saved ? 'On. Deleting a server asks for a code.' : 'Off. Sign-in uses the password only.');
+      const $hint = $('<p class="muted">').text(saved ? 'On. Sign-in and delete ask for a code.' : 'Off. Password only.');
       const $extra = $('<div>');
       const $input = $('<input type="checkbox">').prop('checked', saved).attr('aria-label', 'Google Authenticator');
       const $totp = $('<form class="glass pad part">').append(
         $('<h2>').text('Google Authenticator'),
-        $('<label class="sw">').append($('<span>').text('Two-step sign-in'), $input, $('<i>')),
+        $('<label class="sw">').append($input, $('<i>'), $('<span>').text('Google Authenticator')),
         $hint,
         $extra
       );
-      const codeField = () => field('code', 'Authenticator code', '').find('input').attr({ inputmode: 'numeric', autocomplete: 'one-time-code', required: true }).end();
+      const codeField = () => field('code', '6-digit code', '').find('input').attr({ inputmode: 'numeric', autocomplete: 'one-time-code', required: true }).end();
       function arm(on) {
         $extra.empty();
         if (on === saved) {
-          $hint.text(saved ? 'On. Deleting a server asks for a code.' : 'Off. Sign-in uses the password only.');
+          $hint.text(saved ? 'On. Sign-in and delete ask for a code.' : 'Off. Password only.');
           return;
         }
         if (on) {
-          $hint.text('Scan this in Google Authenticator, then confirm to turn it on.');
+          $hint.text('Scan the QR code, then enter the 6-digit code.');
           const $qr = $('<div class="qr">')[0];
-          $extra.append($qr, $('<code class="sel">'), codeField(), $('<button class="btn pri" type="submit">').text('Turn on'));
+          const $secret = $('<code class="sel">');
+          const $copy = $('<button class="btn" type="button">').html('<i class="fa-solid fa-copy"></i> Copy').on('click', () => copyText($secret.text()));
+          $extra.append($qr, $('<div class="copyline">').append($copy, $secret), codeField(), $('<button class="btn pri" type="submit">').text('Turn on'));
           api({ action: 'totp_begin' }).done(res => {
-            $extra.find('code').text(res.secret);
+            $secret.text(res.secret);
             drawQr($qr, res.uri);
           });
         } else {
-          $hint.text('Enter the current code to turn it off.');
+          $hint.text('Enter the 6-digit code to turn it off.');
           $extra.append(codeField(), $('<button class="btn red" type="submit">').text('Turn off'));
         }
       }
@@ -384,7 +386,7 @@ $(function () {
           field('short_name', 'Short name', row.short_name || 'Monitor'),
           field('theme_color', 'Color', row.theme_color || '#6c5ce7').find('input').attr('type', 'color').end()
         ]),
-        form('general', 'General', [field('tz', 'Timezone', row.tz || 'Asia/Tehran')]),
+        form('general', 'Timezone', [$('<select name="tz">').append((r.zones || []).map(z => $('<option>').val(z.id).text(z.label).prop('selected', z.id === (row.tz || 'UTC'))))]),
         $totp,
         updateCard(),
         pass
@@ -393,11 +395,17 @@ $(function () {
   }
 
   function updateCard() {
-    const $note = $('<p class="muted">');
+    const $vers = $('<div class="vers">');
     const $btn = $('<button class="btn pri" type="button">').text('Update');
     const $again = $('<button class="btn" type="button">').text('Reinstall current version');
     const paint = r => {
-      $note.text('Current ' + (r.current || '—') + ' · Latest ' + (r.latest || '—'));
+      const cur = r.current || '—';
+      const next = r.latest || '—';
+      $vers.empty().append(
+        $('<div>').append($('<small>').text('Current version'), $('<b>').text(cur)),
+        r.update ? $('<span class="go" title="Update available">').append($('<i class="fa-solid fa-arrow-right">')) : $('<span class="go off">').append($('<i class="fa-solid fa-check">')),
+        $('<div>').append($('<small>').text(r.update ? 'Update version' : 'Latest version'), $('<b>').text(next))
+      );
       $btn.text(r.update ? 'Update' : 'Up to date');
     };
     const run = (op, $b, busy, doneText) => {
@@ -412,12 +420,12 @@ $(function () {
         $again.text('Reinstall current version');
       });
     };
-    api({ action: 'update', op: 'check' }, { quiet: true }).done(paint).fail(() => $note.text('Could not read the GitHub release'));
+    api({ action: 'update', op: 'check' }, { quiet: true }).done(paint).fail(() => $vers.empty().append($('<p class="muted">').text('Could not read the GitHub release')));
     $btn.on('click', () => run('apply', $btn, 'Updating…', 'Updated'));
     $again.on('click', () => run('reinstall', $again, 'Reinstalling…', 'Current version reinstalled'));
     return $('<form class="glass pad part">').on('submit', e => e.preventDefault()).append(
       $('<h2>').text('Update from GitHub'),
-      $note,
+      $vers,
       $('<p class="muted">').text('Database settings, the uploads folder, and the root htaccess file stay in place.'),
       $('<div class="btns">').append($btn, $again)
     );

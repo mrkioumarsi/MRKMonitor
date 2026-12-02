@@ -127,7 +127,7 @@ function mrk_tz(): void
         return;
     }
     $done = true;
-    $tz = 'Asia/Tehran';
+    $tz = 'UTC';
     try {
         $st = db()->prepare('SELECT v FROM settings WHERE k = ?');
         $st->execute(['tz']);
@@ -262,6 +262,28 @@ function app_base(): string
         return '';
     }
     return $dir;
+}
+
+function tz_choices(): array
+{
+    $now = new DateTime('now', new DateTimeZone('UTC'));
+    $rows = [];
+    foreach (timezone_identifiers_list() as $id) {
+        $off = (new DateTimeZone($id))->getOffset($now);
+        $sign = $off < 0 ? '-' : '+';
+        $abs = abs($off);
+        $rows[] = [
+            'id' => $id,
+            'off' => $off,
+            'label' => sprintf('UTC%s%02d:%02d  %s', $sign, intdiv($abs, 3600), intdiv($abs % 3600, 60), str_replace('_', ' ', $id)),
+        ];
+    }
+    usort($rows, static function (array $a, array $b): int {
+        return $a['off'] <=> $b['off'] ?: strcmp($a['label'], $b['label']);
+    });
+    return array_map(static function (array $row): array {
+        return ['id' => $row['id'], 'label' => $row['label']];
+    }, $rows);
 }
 
 function site_url(): string

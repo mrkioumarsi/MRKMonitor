@@ -3,7 +3,7 @@
 . /etc/mrkmonitor.conf
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
-INTERVAL=60
+INTERVAL=${EVERY:-60}
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -58,7 +58,9 @@ while true; do
   [ -n "$FAIL" ] || FAIL='[]'
   JSON="{\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"services\":$SVC,\"failed\":$FAIL}"
   RESP=$(post "$JSON" || true)
-  N=$(printf '%s' "$RESP" | sed -n 's/.*"interval":\([0-9]*\).*/\1/p')
-  [ -n "$N" ] && INTERVAL=$N
+  if [ -z "${EVERY:-}" ]; then
+    N=$(printf '%s' "$RESP" | sed -n 's/.*"interval":\([0-9]*\).*/\1/p')
+    [ -n "$N" ] && INTERVAL=$N
+  fi
   sleep "$INTERVAL"
 done

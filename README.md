@@ -19,7 +19,7 @@ Linux server monitoring. The site root is the admin panel. English only. It runs
 
 The installer creates the tables, writes `inc/config.php`, and deletes itself. `inc/config.php` holds the database password. Do not share that file or commit it. The sample without secrets is `inc/config.sample.php`.
 
-On each Linux server, open the server in the panel and run the install command as root. The agent needs systemd and curl. After that, these commands on the server talk to the panel and replace the local scripts:
+On each Linux server, open the server in the panel and run the install command as root. The command includes how often the agent sends logs. The agent needs systemd and curl. After that, these commands on the server talk to the panel and replace the local scripts:
 
 - `sudo mrkmonitor --status` prints whether the service is running and the last report result
 - `sudo mrkmonitor --update` downloads the current agent from the panel and restarts it if it is running

@@ -118,15 +118,20 @@ if ($a === 'add') {
         out(['error' => 'Choose a Linux family'], 400);
     }
     $key = bin2hex(random_bytes(24));
-    $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, created_at) VALUES (?,?,?,?,?,?)')->execute([
+    $every = (int) ($_POST['interval'] ?? 60);
+    if (!in_array($every, [60, 300, 900, 1800, 3600], true)) {
+        $every = 60;
+    }
+    $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, interval_sec, created_at) VALUES (?,?,?,?,?,?,?)')->execute([
         $host,
         $host,
         $addr,
         $family,
         $key,
+        $every,
         time(),
     ]);
-    out(['ok' => 1, 'id' => (int) $db->lastInsertId(), 'key' => $key, 'base' => site_url()]);
+    out(['ok' => 1, 'id' => (int) $db->lastInsertId(), 'key' => $key, 'base' => site_url(), 'interval' => $every]);
 }
 
 if ($a === 'interval') {
@@ -153,7 +158,7 @@ if ($a === 'delete') {
 }
 
 if ($a === 'settings') {
-    out(['ok' => 1, 'row' => settings_all(), 'totp' => (int) $admin['totp_on'] === 1, 'user' => (string) $admin['username']]);
+    out(['ok' => 1, 'row' => settings_all(), 'totp' => (int) $admin['totp_on'] === 1, 'user' => (string) $admin['username'], 'zones' => tz_choices()]);
 }
 
 if ($a === 'save') {
@@ -171,7 +176,7 @@ if ($a === 'save') {
     } elseif ($part === 'general') {
         $tz = (string) ($_POST['tz'] ?? '');
         if (!in_array($tz, timezone_identifiers_list(), true)) {
-            $tz = 'Asia/Tehran';
+            $tz = 'UTC';
         }
         $sets = ['tz' => $tz];
     } else {

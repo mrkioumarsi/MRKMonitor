@@ -106,7 +106,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             'app_name' => 'MRKMonitor',
             'short_name' => 'Monitor',
             'theme_color' => '#6c5ce7',
-            'tz' => 'Asia/Tehran',
+            'tz' => 'UTC',
         ] as $k => $v) {
             $settings->execute([$k, $v]);
         }
