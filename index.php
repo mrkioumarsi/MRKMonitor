@@ -41,11 +41,11 @@ $cfg = [
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=20">
-<link rel="stylesheet" href="assets/css/admin.css?v=20">
+<link rel="stylesheet" href="assets/css/app.css?v=21">
+<link rel="stylesheet" href="assets/css/admin.css?v=21">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="assets/js/qr.js?v=2" defer></script>
-<script src="assets/js/admin.js?v=20" defer></script>
+<script src="assets/js/admin.js?v=21" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <?php if (!$in): ?>
@@ -76,7 +76,7 @@ $cfg = [
     <div id="main"></div>
   </section>
   <button class="menu-fab" id="menu" type="button" aria-controls="menu-panel" aria-expanded="false"><span></span><span></span><span></span></button>
-  <button class="add-fab" id="add-fab" type="button" hidden><i class="fa-solid fa-plus"></i></button>
+  <button class="add-fab" id="add-fab" type="button" hidden aria-expanded="false"><span></span><span></span><span></span></button>
 </div>
 <?php endif ?>
 <div id="toast" role="status" aria-live="polite"></div>

@@ -433,6 +433,7 @@ $(function () {
   }
   function closeAdd() {
     $('body').removeClass('add-open');
+    $('#add-fab').attr('aria-expanded', 'false');
     stopAddWatch();
   }
   function addForm() {
@@ -440,13 +441,13 @@ $(function () {
       $('<h2>').text('Add server'),
       field('host', 'Hostname', ''),
       field('ip', 'IP or domain', ''),
-      $('<div class="btns">').append($('<button class="btn pri" type="submit">').text('Save'), $('<button class="btn" type="button" id="add-x">').text('Cancel'))
+      $('<div class="btns">').append($('<button class="btn add-save" type="submit">').text('Save'), $('<button class="btn" type="button" id="add-x">').text('Cancel'))
     );
   }
   function ensureAdd() {
     if ($('#add-sheet').length) return;
     const $back = $('<div class="add-back" id="add-back">');
-    const $sheet = $('<div class="add-sheet glass" id="add-sheet">');
+    const $sheet = $('<div class="add-sheet" id="add-sheet">');
     $back.on('click', closeAdd);
     $sheet.on('click', '#add-x', closeAdd);
     $sheet.on('submit', 'form', function (e) {
@@ -481,6 +482,7 @@ $(function () {
     stopAddWatch();
     $('#add-sheet').empty().append(addForm());
     $('body').addClass('add-open');
+    $('#add-fab').attr('aria-expanded', 'true');
   }
 
   function filePick(name, label, src) {

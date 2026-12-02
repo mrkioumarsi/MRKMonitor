@@ -267,49 +267,88 @@ canvas.spark { width: 100%; height: 120px; background: var(--bg1); border-radius
     position: fixed;
     inset: 0;
     z-index: 135;
-    background: rgba(8, 6, 24, .22);
+    background: rgba(8, 6, 24, .55);
     -webkit-backdrop-filter: blur(18px) saturate(140%);
     backdrop-filter: blur(18px) saturate(140%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity .42s cubic-bezier(.22, 1, .36, 1)
+    transition: opacity .32s ease
 }
 body.add-open .add-back { opacity: 1; pointer-events: auto }
 .add-sheet {
     position: fixed;
     z-index: 140;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
+    left: 50%;
+    top: 50%;
+    width: min(420px, calc(100vw - 48px));
     height: auto;
-    max-height: 66.666vh;
+    max-height: calc(100dvh - 48px);
     margin: 0;
-    border: 0;
-    border-radius: 22px 22px 0 0;
-    box-shadow: 0 -16px 40px rgba(0, 0, 0, .18);
+    border: 1px solid var(--bd);
+    border-radius: 22px;
+    background: #fff;
+    box-shadow: 0 24px 64px rgba(20, 16, 50, .35);
     overflow: auto;
-    transform: translate3d(0, 100%, 0);
-    transition: transform .42s cubic-bezier(.22, 1, .36, 1);
-    padding: 20px 18px 24px
+    padding: 22px 20px 20px;
+    opacity: 0;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: opacity .32s ease
 }
-body.add-open .add-sheet { transform: translate3d(0, 0, 0) }
-body:not(.add-open) .add-sheet { pointer-events: none }
+html[data-theme=dark] .add-sheet {
+    background: #16142a;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .6)
+}
+body.add-open .add-sheet { opacity: 1; pointer-events: auto }
 body.add-open { overflow: hidden }
 .add-sheet .help { width: 100%; max-width: none }
-.add-sheet .btn#add-x {
-    border: 0;
-    background: var(--card);
-    box-shadow: none;
-    border-radius: 18px
+.add-sheet button.btn.add-save {
+    border: 2px solid transparent;
+    color: var(--tx);
+    background:
+        linear-gradient(#fff, #fff) padding-box,
+        linear-gradient(135deg, var(--ac), var(--ac2)) border-box;
+    box-shadow: none
+}
+html[data-theme=dark] .add-sheet button.btn.add-save {
+    background:
+        linear-gradient(#16142a, #16142a) padding-box,
+        linear-gradient(135deg, var(--ac), var(--ac2)) border-box
 }
 
 @media (max-width: 820px) {
     .shell { display: block; padding: 14px 14px 88px }
+    .add-sheet {
+        left: 0;
+        top: auto;
+        bottom: 0;
+        width: 100%;
+        max-height: 66.666vh;
+        border-radius: 22px 22px 0 0;
+        padding: 20px 18px 88px;
+        opacity: 1;
+        transform: translate3d(0, 110%, 0);
+        transition: transform .42s cubic-bezier(.22, 1, .36, 1)
+    }
+    body.add-open .add-sheet { transform: translate3d(0, 0, 0) }
+    body:not(.add-open) .add-sheet { pointer-events: none }
+    .add-sheet .btn#add-x { display: none }
+    .add-sheet button.btn.add-save {
+        position: fixed;
+        z-index: 160;
+        left: 142px;
+        right: 18px;
+        bottom: 18px;
+        width: auto;
+        height: 54px;
+        min-height: 54px;
+        margin: 0;
+        border-radius: 18px
+    }
     .menu-fab, .add-fab {
         display: flex;
         position: fixed;
-        z-index: 120;
+        z-index: 160;
         bottom: 18px;
         width: 54px;
         height: 54px;
@@ -332,15 +371,16 @@ body.add-open { overflow: hidden }
     .add-fab {
         left: 80px;
         right: auto;
-        border: 0;
+        border: 2px solid transparent;
         color: var(--tx);
-        background: var(--card);
-        font-size: 1.2rem
+        background:
+            linear-gradient(var(--card), var(--card)) padding-box,
+            linear-gradient(135deg, var(--ac), var(--ac2)) border-box;
+        flex-direction: column;
+        gap: 5px
     }
-    .add-fab i { transition: transform .42s cubic-bezier(.22, 1, .36, 1) }
-    body.add-open .add-fab i { transform: rotate(45deg) }
     body:not(.has-add) .add-fab { display: none }
-    .menu-fab span {
+    .menu-fab span, .add-fab span {
         display: block;
         width: 18px;
         height: 2px;
@@ -348,9 +388,12 @@ body.add-open { overflow: hidden }
         background: currentColor;
         transition: transform .42s cubic-bezier(.22, 1, .36, 1), opacity .25s ease
     }
-    body.nav-open .menu-fab span:nth-child(1) { transform: translateY(7px) rotate(45deg) }
-    body.nav-open .menu-fab span:nth-child(2) { opacity: 0 }
-    body.nav-open .menu-fab span:nth-child(3) { transform: translateY(-7px) rotate(-45deg) }
+    body.nav-open .menu-fab span:nth-child(1),
+    body.add-open .add-fab span:nth-child(1) { transform: translateY(7px) rotate(45deg) }
+    body.nav-open .menu-fab span:nth-child(2),
+    body.add-open .add-fab span:nth-child(2) { opacity: 0 }
+    body.nav-open .menu-fab span:nth-child(3),
+    body.add-open .add-fab span:nth-child(3) { transform: translateY(-7px) rotate(-45deg) }
     body.nav-open { overflow: hidden }
     .side {
         position: fixed;
