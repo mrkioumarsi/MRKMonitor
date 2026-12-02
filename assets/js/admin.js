@@ -436,7 +436,7 @@ $(function () {
     stopAddWatch();
   }
   function addForm() {
-    return $('<form class="pad help">').append(
+    return $('<form class="help">').append(
       $('<h2>').text('Add server'),
       field('host', 'Hostname', ''),
       field('ip', 'IP or domain', ''),
@@ -455,7 +455,7 @@ $(function () {
       $f.find('[type=submit]').prop('disabled', true);
       api($f.serialize() + '&action=add').done(r => {
         const cmd = installCmd(r.base, r.key);
-        $sheet.empty().append($('<div class="pad help">').append(
+        $sheet.empty().append($('<div class="help">').append(
           $('<h2>').text('Add server'),
           $('<p>').text('Install command'),
           $('<code class="sel">').text(cmd),
@@ -475,7 +475,7 @@ $(function () {
     $('body').append($back, $sheet);
   }
   function addBox() {
-    if ($('body').hasClass('add-open')) return;
+    if ($('body').hasClass('add-open')) { closeAdd(); return; }
     setNav(false);
     ensureAdd();
     stopAddWatch();
