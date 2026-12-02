@@ -118,28 +118,20 @@ if ($a === 'add') {
         out(['error' => 'Choose a Linux family'], 400);
     }
     $key = bin2hex(random_bytes(24));
-    $every = (int) ($_POST['interval'] ?? 60);
-    if (!in_array($every, [60, 300, 900, 1800, 3600], true)) {
-        $every = 60;
-    }
     $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, interval_sec, created_at) VALUES (?,?,?,?,?,?,?)')->execute([
         $host,
         $host,
         $addr,
         $family,
         $key,
-        $every,
+        2,
         time(),
     ]);
-    out(['ok' => 1, 'id' => (int) $db->lastInsertId(), 'key' => $key, 'base' => site_url(), 'interval' => $every]);
+    out(['ok' => 1, 'id' => (int) $db->lastInsertId(), 'key' => $key, 'base' => site_url(), 'interval' => 2]);
 }
 
 if ($a === 'interval') {
-    $iv = (int) ($_POST['interval'] ?? 0);
-    if (!in_array($iv, [60, 300, 900, 1800, 3600], true)) {
-        out(['error' => 'Bad interval'], 400);
-    }
-    $db->prepare('UPDATE servers SET interval_sec = ? WHERE id = ?')->execute([$iv, (int) ($_POST['id'] ?? 0)]);
+    $db->prepare('UPDATE servers SET interval_sec = 2 WHERE id = ?')->execute([(int) ($_POST['id'] ?? 0)]);
     out(['ok' => 1]);
 }
 

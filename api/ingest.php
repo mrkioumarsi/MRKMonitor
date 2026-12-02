@@ -67,10 +67,10 @@ if (!$sv) {
 if ($ts <= (int) $sv['ingest_ts']) {
     out(['error' => 'stale report'], 409);
 }
-$gap = max(20, (int) floor(((int) $sv['interval_sec']) / 3));
+$gap = 1;
 if ((int) $sv['last_seen'] > 0 && ($now - (int) $sv['last_seen']) < $gap) {
     db()->prepare('UPDATE servers SET ingest_ts = ? WHERE id = ?')->execute([$ts, (int) $sv['id']]);
-    out(['ok' => 1, 'interval' => (int) $sv['interval_sec']]);
+    out(['ok' => 1, 'interval' => 2]);
 }
 $num = static function ($v, float $min, float $max): float {
     if (!is_numeric($v)) {
@@ -103,32 +103,30 @@ $failed = array_values(array_filter(array_map('strval', is_array($d['failed'] ??
 $services = array_slice($services, 0, 400);
 $failed = array_slice($failed, 0, 100);
 try {
-db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    ->execute([
-        (int) $sv['id'],
-        $now,
-        $cpu,
-        $load1,
-        $load5,
-        $load15,
-        $cores,
-        $memTotal,
-        $memUsed,
-        $swapTotal,
-        $swapUsed,
-        $diskTotal,
-        $diskUsed,
-        $uptime,
-        count($services),
-        count($failed),
-        json_encode($services, JSON_UNESCAPED_UNICODE),
-        json_encode($failed, JSON_UNESCAPED_UNICODE),
-    ]);
-db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ? WHERE id = ?')->execute([
+$sid = (int) $sv['id'];
+$svcJson = json_encode($services, JSON_UNESCAPED_UNICODE);
+$failJson = json_encode($failed, JSON_UNESCAPED_UNICODE);
+$prev = db()->prepare('SELECT id, ts FROM metrics WHERE server_id = ? ORDER BY ts DESC LIMIT 1');
+$prev->execute([$sid]);
+$last = $prev->fetch();
+$metric = [
+    $cpu, $load1, $load5, $load15, $cores,
+    $memTotal, $memUsed, $swapTotal, $swapUsed, $diskTotal, $diskUsed,
+    $uptime, count($services), count($failed), $svcJson, $failJson,
+];
+if ($last && ($now - (int) $last['ts']) < 30) {
+    db()->prepare('UPDATE metrics SET cpu=?, load1=?, load5=?, load15=?, cores=?, mem_total=?, mem_used=?, swap_total=?, swap_used=?, disk_total=?, disk_used=?, uptime=?, svc_running=?, svc_failed=?, services=?, failed=? WHERE id=?')
+        ->execute([...$metric, (int) $last['id']]);
+} else {
+    db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$sid, $now, ...$metric]);
+}
+$live = !empty($d['live']) ? ', interval_sec = 2' : '';
+db()->prepare('UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?' . $live . ' WHERE id = ?')->execute([
     $now,
     $ts,
     substr((string) ($d['os'] ?? ''), 0, 120),
-    (int) $sv['id'],
+    $sid,
 ]);
 if (random_int(1, 50) === 1) {
     db()->prepare('DELETE FROM metrics WHERE ts < ?')->execute([$now - 7 * 86400]);
@@ -137,4 +135,4 @@ if (random_int(1, 50) === 1) {
     out(['error' => 'could not store the report'], 500);
 }
 
-out(['ok' => 1, 'interval' => (int) $sv['interval_sec']]);
+out(['ok' => 1, 'interval' => 2]);

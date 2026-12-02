@@ -83,8 +83,7 @@ $(function () {
   };
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const HL = { good: 'Healthy', warning: 'Warning', critical: 'Critical', offline: 'Offline', pending: 'Waiting', unknown: 'Waiting' };
-  const IV = [[60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
-  const installCmd = (base, key, every) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=' + every + '" | sudo bash';
+  const installCmd = (base, key) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=2" | sudo bash';
   const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
     const ok = () => toast('Copied');
@@ -196,8 +195,7 @@ $(function () {
   function syncInstall() {
     const key = ($('#skey').text() || '').trim();
     const base = (current && current.base) || '';
-    const every = (current && current.interval_sec) || 60;
-    $('#icmd').text(key && base ? installCmd(base, key, every) : '');
+    $('#icmd').text(key && base ? installCmd(base, key) : '');
   }
   function liveBody() {
     return '<div class="grid2">'
@@ -285,7 +283,7 @@ $(function () {
       });
     };
     load();
-    setInterval(load, 5000);
+    setInterval(load, 2000);
     $('#out').on('click', () => api({ action: 'logout' }).done(() => { location.href = './'; }));
     return;
   }
@@ -339,8 +337,6 @@ $(function () {
   }
   function metaLine(s) {
     const bits = [];
-    if (s.os_family || s.os) bits.push(s.os_family || s.os);
-    if (s.ip) bits.push(s.ip);
     if (s.m) bits.push('up ' + uptime(s.m.uptime));
     if (s.m) bits.push('load ' + (+s.m.load1).toFixed(2));
     return bits.map(esc).join(' · ');
@@ -420,7 +416,6 @@ $(function () {
       field('host', 'Hostname', ''),
       field('ip', 'IP or domain', ''),
       $('<label class="f">').append($('<span>').text('Linux family'), $('<select name="os_family" required>').html('<option value="">Choose</option>' + opts)),
-      $('<label class="f">').append($('<span>').text('Send logs every'), $('<select name="interval">').html(IV.map(o => '<option value="' + o[0] + '"' + (o[0] === 300 ? ' selected' : '') + '>' + o[1] + '</option>').join(''))),
       $('<div class="btns">').append($('<button class="btn pri" type="submit">').text('Save'), $('<button class="btn" type="button" id="add-x">').text('Cancel'))
     ));
     $box.on('click', e => { if (e.target === $box[0]) $box.remove(); });
@@ -428,7 +423,7 @@ $(function () {
     $box.find('form').on('submit', function (e) {
       e.preventDefault();
       api($(this).serialize() + '&action=add').done(r => {
-        const cmd = installCmd(r.base, r.key, r.interval || 300);
+        const cmd = installCmd(r.base, r.key);
         $box.find('form').addClass('cmd').empty().append(
           $('<h2>').text('Add server'),
           $('<p>').text('Install command'),
@@ -441,7 +436,7 @@ $(function () {
           api({ action: 'detail', id: r.id }, { quiet: true }).done(s => {
             if (s.last_seen) { clearInterval(watch); $('#aw').text('First report received'); }
           });
-        }, 5000);
+        }, 2000);
       });
     });
     $('body').append($box);
@@ -604,5 +599,5 @@ $(function () {
   $('#out').on('click', () => api({ action: 'logout' }).done(() => location.reload()));
   const params = new URLSearchParams(location.search);
   open(params.get('open') === 'settings' ? 'settings' : 'dash');
-  setInterval(() => { if (page === 'dash') api({ action: 'dash' }, { quiet: true }).done(paintList); }, 5000);
+  setInterval(() => { if (page === 'dash') api({ action: 'dash' }, { quiet: true }).done(paintList); }, 2000);
 });
