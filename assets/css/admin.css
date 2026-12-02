@@ -51,17 +51,44 @@
 .part { margin-bottom: 14px }
 
 .stats, .cards { display: grid; gap: 12px }
-.stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 14px }
+.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px }
 .cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) }
 
-.stat b { display: block; font-size: 1.35rem; margin-top: 2px }
+.stat { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.stat .ic {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--tone, var(--ac));
+    background: color-mix(in srgb, var(--tone, var(--ac)) 18%, transparent)
+}
+.stat.all { --tone: var(--ac) }
+.stat.good { --tone: var(--good) }
+.stat.warn { --tone: var(--warn) }
+.stat.bad { --tone: var(--bad) }
+.stat.off { --tone: var(--off) }
+.stat.wait { --tone: var(--ac2) }
+.stat b { display: block; font-size: 1.25rem; line-height: 1.1; margin-top: 2px }
 .stat small { color: var(--mut) }
+@media (min-width: 720px) {
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (min-width: 1100px) {
+    .stats { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+}
 
 .srv {
+    display: block;
     padding: 16px;
     cursor: pointer;
-    border-top: 3px solid var(--c, var(--bd))
+    border-top: 3px solid var(--c, var(--bd));
+    color: inherit
 }
+.qr { width: 180px; margin: 8px 0 }
+.qr svg { width: 100%; height: auto; border-radius: 12px }
 
 .srv h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--off)); box-shadow: 0 0 8px var(--c, transparent) }
@@ -165,7 +192,8 @@ canvas.spark { width: 100%; height: 120px; background: var(--bg1); border-radius
         gap: 5px
     }
     .add-fab {
-        left: 18px;
+        right: 80px;
+        left: auto;
         border: 0;
         color: #fff;
         background: linear-gradient(135deg, var(--ac), var(--ac2));

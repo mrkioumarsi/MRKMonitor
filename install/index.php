@@ -51,7 +51,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             throw new RuntimeException('Could not create the uploads folder. Create it and set permission 755.');
         }
         $pdo->exec('CREATE TABLE IF NOT EXISTS settings (k VARCHAR(40) PRIMARY KEY, v TEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS admins (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(30) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        $pdo->exec("CREATE TABLE IF NOT EXISTS admins (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(30) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, totp_secret VARCHAR(64) NOT NULL DEFAULT '', totp_on TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $pdo->exec("CREATE TABLE IF NOT EXISTS locks (
             scope VARCHAR(16) NOT NULL,
             ip VARCHAR(45) NOT NULL,
@@ -66,10 +66,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(100) NOT NULL,
             host VARCHAR(190) NOT NULL DEFAULT '',
-            ip VARCHAR(64) NOT NULL DEFAULT '',
+            ip VARCHAR(190) NOT NULL DEFAULT '',
             api_key CHAR(48) NOT NULL,
             interval_sec INT NOT NULL DEFAULT 60,
             os VARCHAR(120) NOT NULL DEFAULT '',
+            os_family VARCHAR(40) NOT NULL DEFAULT '',
             last_seen INT UNSIGNED NOT NULL DEFAULT 0,
             created_at INT UNSIGNED NOT NULL DEFAULT 0,
             UNIQUE KEY api_key (api_key)
@@ -102,17 +103,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         ]);
         $settings = $pdo->prepare('INSERT IGNORE INTO settings (k, v) VALUES (?, ?)');
         foreach ([
-            'name_fa' => 'مانیتور سرور',
-            'name_en' => 'MRKMonitor',
-            'bio_fa' => 'وضعیت سرورهای لینوکس، از یک پنل.',
-            'bio_en' => 'Linux server status, in one panel.',
             'app_name' => 'MRKMonitor',
             'short_name' => 'Monitor',
             'theme_color' => '#6c5ce7',
-            'default_lang' => 'fa',
-            'show_fa' => '1',
-            'show_en' => '1',
-            'show_help' => '1',
             'tz' => 'Asia/Tehran',
         ] as $k => $v) {
             $settings->execute([$k, $v]);
@@ -130,14 +123,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 ?>
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="robots" content="noindex, nofollow">
 <title>Install</title>
 <script src="../assets/js/boot.js"></script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Vazirmatn:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="../assets/css/app.css?v=1">
 </head>
 <body>
@@ -145,25 +139,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 <?php if ($done): ?>
   <div class="glass pad login">
     <img class="logo" src="../assets/icon.svg" alt="">
-    <h1>نصب شد</h1>
-    <p class="muted">سایت آماده است. اگر پوشه install هنوز هست، آن را حذف کنید.</p>
-    <p><a class="btn pri" href="../admin/">ورود به پنل</a></p>
+    <h1>Installed</h1>
+    <p class="muted">The panel is ready. Delete the install folder if it is still there.</p>
+    <p><a class="btn pri" href="../">Open panel</a></p>
   </div>
 <?php else: ?>
   <form method="post" class="glass pad login">
     <img class="logo" src="../assets/icon.svg" alt="">
-    <h1>نصب</h1>
-    <p class="muted">PHP 8، دیتابیس MySQL، و یک حساب مدیر.</p>
+    <h1>Install</h1>
+    <p class="muted">PHP 8, MySQL, and one admin account.</p>
 <?php if ($err !== ''): ?>
     <p class="err"><?= h($err) ?></p>
 <?php endif ?>
-    <label class="f"><span>هاست دیتابیس</span><input name="host" value="<?= h($old['host']) ?>" required dir="ltr"></label>
-    <label class="f"><span>نام دیتابیس</span><input name="name" value="<?= h($old['name']) ?>" required dir="ltr"></label>
-    <label class="f"><span>کاربر دیتابیس</span><input name="user" value="<?= h($old['user']) ?>" required dir="ltr"></label>
-    <label class="f"><span>رمز دیتابیس</span><input name="pass" type="password" autocomplete="off" dir="ltr"></label>
-    <label class="f"><span>نام کاربری مدیر</span><input name="auser" value="<?= h($old['auser']) ?>" required dir="ltr"></label>
-    <label class="f"><span>رمز مدیر (حداقل ۱۰ نویسه)</span><input name="apass" type="password" autocomplete="new-password" required dir="ltr"></label>
-    <button class="btn pri block">نصب</button>
+    <label class="f"><span>Database host</span><input name="host" value="<?= h($old['host']) ?>" required></label>
+    <label class="f"><span>Database name</span><input name="name" value="<?= h($old['name']) ?>" required></label>
+    <label class="f"><span>Database user</span><input name="user" value="<?= h($old['user']) ?>" required></label>
+    <label class="f"><span>Database password</span><input name="pass" type="password" autocomplete="off"></label>
+    <label class="f"><span>Admin username</span><input name="auser" value="<?= h($old['auser']) ?>" required></label>
+    <label class="f"><span>Admin password (10+ characters)</span><input name="apass" type="password" autocomplete="new-password" required></label>
+    <button class="btn pri block">Install</button>
   </form>
 <?php endif ?>
 </main>

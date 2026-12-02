@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# MRKMONITOR_CLI
+set -euo pipefail
+
+CONF=/etc/mrkmonitor.conf
+CLI=/usr/local/bin/mrkmonitor
+AGENT=/usr/local/bin/mrkmonitor-agent
+UNIT=/etc/systemd/system/mrkmonitor.service
+OLD_UNIT=/etc/systemd/system/monitor-agent.service
+
+if [ "${1:-}" = "--update" ] || [ "${1:-}" = "--reinstall" ] || [ "${1:-}" = "--uninstall" ]; then
+  case "$0" in
+    /*) src=$0 ;;
+    *) src=$(command -v mrkmonitor || true) ;;
+  esac
+  if [ "$src" != "/tmp/mrkmonitor.run" ]; then
+    cp "$src" /tmp/mrkmonitor.run
+    chmod 755 /tmp/mrkmonitor.run
+    exec /tmp/mrkmonitor.run "$@"
+  fi
+fi
+
+[ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)."; exit 1; }
+command -v systemctl >/dev/null || { echo "systemd is required."; exit 1; }
+command -v curl >/dev/null || { echo "curl is required."; exit 1; }
+
+usage() {
+  echo "Usage: mrkmonitor --update | --reinstall | --uninstall | --stop | --start"
+  exit 1
+}
+
+load_conf() {
+  [ -f "$CONF" ] || { echo "Not installed. Run the install command from the panel."; exit 1; }
+  # shellcheck disable=SC1090
+  . "$CONF"
+  [ -n "${BASE:-}" ] && [ -n "${KEY:-}" ] || { echo "Config is incomplete."; exit 1; }
+  BASE="${BASE%/}"
+}
+
+fetch_script() {
+  local url="$1" dest="$2" mark="$3" tmp
+  tmp=$(mktemp)
+  curl -fsSL --max-time 60 "$url" -o "$tmp"
+  tr -d '\r' < "$tmp" > "$tmp.lf"
+  mv "$tmp.lf" "$tmp"
+  head -n 1 "$tmp" | grep -q bash || { echo "Bad script from the host."; rm -f "$tmp"; exit 1; }
+  grep -q "$mark" "$tmp" || { echo "The host did not return the MRKMonitor script."; rm -f "$tmp"; exit 1; }
+  install -m 755 "$tmp" "$dest"
+  rm -f "$tmp"
+}
+
+NEW_CLI=
+pull() {
+  fetch_script "$BASE/agent/agent.sh" "$AGENT" "MRKMONITOR_AGENT"
+  NEW_CLI=$(mktemp)
+  curl -fsSL --max-time 60 "$BASE/agent/mrkmonitor" -o "$NEW_CLI"
+  tr -d '\r' < "$NEW_CLI" > "$NEW_CLI.lf"
+  mv "$NEW_CLI.lf" "$NEW_CLI"
+  head -n 1 "$NEW_CLI" | grep -q bash || { echo "Bad script from the host."; exit 1; }
+  grep -q "MRKMONITOR_CLI" "$NEW_CLI" || { echo "The host did not return the MRKMonitor script."; exit 1; }
+}
+
+finish_cli() {
+  [ -n "$NEW_CLI" ] || return 0
+  install -m 755 "$NEW_CLI" "$CLI"
+  rm -f "$NEW_CLI"
+  NEW_CLI=
+}
+
+drop_old() {
+  if [ -f "$OLD_UNIT" ] || [ -f /usr/local/bin/monitor-agent ]; then
+    systemctl disable --now monitor-agent >/dev/null 2>&1 || true
+    rm -f "$OLD_UNIT" /usr/local/bin/monitor-agent /etc/monitor-agent.conf
+  fi
+}
+
+write_unit() {
+  cat > "$UNIT" << 'EOF'
+[Unit]
+Description=MRKMonitor agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/mrkmonitor-agent
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+[ $# -eq 1 ] || usage
+case "$1" in
+  --update)
+    load_conf
+    pull
+    finish_cli
+    if systemctl is-active --quiet mrkmonitor; then
+      systemctl restart mrkmonitor
+    fi
+    echo "Updated from $BASE"
+    ;;
+  --reinstall)
+    load_conf
+    pull
+    finish_cli
+    drop_old
+    write_unit
+    systemctl daemon-reload
+    systemctl enable --now mrkmonitor
+    echo "Reinstalled from $BASE and started."
+    ;;
+  --uninstall)
+    systemctl disable --now mrkmonitor >/dev/null 2>&1 || true
+    drop_old
+    rm -f "$UNIT" "$CLI" "$AGENT" "$CONF"
+    systemctl daemon-reload
+    echo "Uninstalled."
+    ;;
+  --stop)
+    systemctl stop mrkmonitor
+    echo "Stopped."
+    ;;
+  --start)
+    systemctl start mrkmonitor
+    echo "Started."
+    ;;
+  *)
+    usage
+    ;;
+esac

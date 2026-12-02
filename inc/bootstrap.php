@@ -12,6 +12,7 @@ if (!is_file(__DIR__ . '/config.php')) {
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
+header('X-Robots-Tag: noindex, nofollow, noarchive');
 
 function request_is_https(): bool
 {
@@ -148,7 +149,7 @@ function ensure_schema(): void
     $done = true;
     $db = db();
     $db->exec('CREATE TABLE IF NOT EXISTS settings (k VARCHAR(40) PRIMARY KEY, v TEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-    $db->exec('CREATE TABLE IF NOT EXISTS admins (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(30) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    $db->exec('CREATE TABLE IF NOT EXISTS admins (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(30) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, totp_secret VARCHAR(64) NOT NULL DEFAULT \'\', totp_on TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $db->exec("CREATE TABLE IF NOT EXISTS locks (
         scope VARCHAR(16) NOT NULL,
         ip VARCHAR(45) NOT NULL,
@@ -163,10 +164,11 @@ function ensure_schema(): void
         id INT AUTO_INCREMENT PRIMARY KEY,
         name VARCHAR(100) NOT NULL,
         host VARCHAR(190) NOT NULL DEFAULT '',
-        ip VARCHAR(64) NOT NULL DEFAULT '',
+        ip VARCHAR(190) NOT NULL DEFAULT '',
         api_key CHAR(48) NOT NULL,
         interval_sec INT NOT NULL DEFAULT 60,
         os VARCHAR(120) NOT NULL DEFAULT '',
+        os_family VARCHAR(40) NOT NULL DEFAULT '',
         last_seen INT UNSIGNED NOT NULL DEFAULT 0,
         created_at INT UNSIGNED NOT NULL DEFAULT 0,
         UNIQUE KEY api_key (api_key)
@@ -193,6 +195,51 @@ function ensure_schema(): void
         failed TEXT,
         KEY server_ts (server_id, ts)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    mrk_add_col('admins', 'totp_secret', "ALTER TABLE admins ADD totp_secret VARCHAR(64) NOT NULL DEFAULT ''");
+    mrk_add_col('admins', 'totp_on', 'ALTER TABLE admins ADD totp_on TINYINT(1) NOT NULL DEFAULT 0');
+    mrk_add_col('servers', 'os_family', "ALTER TABLE servers ADD os_family VARCHAR(40) NOT NULL DEFAULT ''");
+    mrk_widen_ip();
+}
+
+function mrk_add_col(string $table, string $column, string $sql): void
+{
+    $safe = str_replace('`', '', $table);
+    foreach (db()->query('SHOW COLUMNS FROM `' . $safe . '`') as $col) {
+        if ((string) $col['Field'] === $column) {
+            return;
+        }
+    }
+    db()->exec($sql);
+}
+
+function mrk_widen_ip(): void
+{
+    foreach (db()->query('SHOW COLUMNS FROM servers') as $col) {
+        if ((string) $col['Field'] === 'ip' && stripos((string) $col['Type'], 'varchar(190)') === false) {
+            db()->exec("ALTER TABLE servers MODIFY ip VARCHAR(190) NOT NULL DEFAULT ''");
+        }
+    }
+}
+
+function os_families(): array
+{
+    return [
+        'Ubuntu', 'Debian', 'Linux Mint', 'Pop!_OS', 'Raspberry Pi OS',
+        'RHEL', 'CentOS', 'Rocky Linux', 'AlmaLinux', 'Fedora', 'Oracle Linux',
+        'Amazon Linux', 'openSUSE', 'SLES', 'Alpine', 'Arch Linux', 'Manjaro',
+        'Kali Linux', 'Other Linux',
+    ];
+}
+
+function current_admin(): ?array
+{
+    if (empty($_SESSION['uid'])) {
+        return null;
+    }
+    $st = db()->prepare('SELECT id, username, pass, totp_secret, totp_on FROM admins WHERE id = ?');
+    $st->execute([(int) $_SESSION['uid']]);
+    $row = $st->fetch();
+    return $row ?: null;
 }
 
 function settings_all(): array
@@ -415,6 +462,7 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
         'host' => (string) $s['host'],
         'ip' => (string) $s['ip'],
         'os' => (string) $s['os'],
+        'os_family' => (string) ($s['os_family'] ?? ''),
         'interval_sec' => (int) $s['interval_sec'],
         'last_seen' => (int) $s['last_seen'],
         'status' => $status,
@@ -476,5 +524,6 @@ if (defined('ADMIN')) {
     }
 }
 
+require_once __DIR__ . '/totp.php';
 mrk_tz();
 ensure_schema();

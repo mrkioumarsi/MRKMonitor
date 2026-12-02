@@ -32,7 +32,7 @@ if ($a === 'login') {
     if ($wait > 0) {
         out(['error' => 'Too many attempts', 'wait' => $wait], 429);
     }
-    $u = $db->prepare('SELECT id, pass FROM admins WHERE username = ?');
+    $u = $db->prepare('SELECT id, pass, totp_secret, totp_on FROM admins WHERE username = ?');
     $u->execute([(string) ($_POST['user'] ?? '')]);
     $row = $u->fetch();
     if (!$row || !password_verify((string) ($_POST['pass'] ?? ''), (string) $row['pass'])) {
@@ -42,6 +42,19 @@ if ($a === 'login') {
         }
         out(['error' => 'Wrong username or password'], 401);
     }
+    if ((int) $row['totp_on'] === 1) {
+        $code = (string) ($_POST['code'] ?? '');
+        if ($code === '') {
+            out(['ok' => 0, 'need_code' => 1]);
+        }
+        if (!totp_check((string) $row['totp_secret'], $code)) {
+            $wait = lock_fail('login');
+            if ($wait > 0) {
+                out(['error' => 'Too many attempts', 'wait' => $wait], 429);
+            }
+            out(['error' => 'Authenticator code is wrong', 'need_code' => 1], 401);
+        }
+    }
     lock_clear('login');
     session_regenerate_id(true);
     $_SESSION['uid'] = (int) $row['id'];
@@ -50,6 +63,11 @@ if ($a === 'login') {
 }
 
 if (empty($_SESSION['uid'])) {
+    out(['error' => 'Not authorized'], 401);
+}
+
+$admin = current_admin();
+if (!$admin) {
     out(['error' => 'Not authorized'], 401);
 }
 
@@ -64,8 +82,7 @@ if ($a === 'logout') {
 }
 
 if ($a === 'dash') {
-    $list = server_list(false);
-    out($list + ['visits' => visit_stats()]);
+    out(server_list(false));
 }
 
 if ($a === 'detail') {
@@ -91,15 +108,21 @@ if ($a === 'detail') {
 }
 
 if ($a === 'add') {
-    $name = trim((string) ($_POST['name'] ?? ''));
-    if ($name === '' || strlen($name) > 100) {
-        out(['error' => 'Server name is required'], 400);
+    $host = substr(trim((string) ($_POST['host'] ?? '')), 0, 190);
+    $addr = substr(trim((string) ($_POST['ip'] ?? '')), 0, 190);
+    $family = (string) ($_POST['os_family'] ?? '');
+    if ($host === '' || $addr === '') {
+        out(['error' => 'Hostname and address are required'], 400);
+    }
+    if (!in_array($family, os_families(), true)) {
+        out(['error' => 'Choose a Linux family'], 400);
     }
     $key = bin2hex(random_bytes(24));
-    $db->prepare('INSERT INTO servers (name, host, ip, api_key, created_at) VALUES (?,?,?,?,?)')->execute([
-        $name,
-        substr(trim((string) ($_POST['host'] ?? '')), 0, 190),
-        substr(trim((string) ($_POST['ip'] ?? '')), 0, 64),
+    $db->prepare('INSERT INTO servers (name, host, ip, os_family, api_key, created_at) VALUES (?,?,?,?,?,?)')->execute([
+        $host,
+        $host,
+        $addr,
+        $family,
         $key,
         time(),
     ]);
@@ -116,6 +139,13 @@ if ($a === 'interval') {
 }
 
 if ($a === 'delete') {
+    if ((int) $admin['totp_on'] === 1 && !totp_check((string) $admin['totp_secret'], (string) ($_POST['code'] ?? ''))) {
+        $wait = lock_fail('login');
+        if ($wait > 0) {
+            out(['error' => 'Too many attempts', 'wait' => $wait], 429);
+        }
+        out(['error' => 'Authenticator code is wrong'], 401);
+    }
     $id = (int) ($_POST['id'] ?? 0);
     $db->prepare('DELETE FROM metrics WHERE server_id = ?')->execute([$id]);
     $db->prepare('DELETE FROM servers WHERE id = ?')->execute([$id]);
@@ -123,36 +153,19 @@ if ($a === 'delete') {
 }
 
 if ($a === 'settings') {
-    out(['ok' => 1, 'row' => settings_all()]);
+    out(['ok' => 1, 'row' => settings_all(), 'totp' => (int) $admin['totp_on'] === 1, 'user' => (string) $admin['username']]);
 }
 
 if ($a === 'save') {
     $part = (string) ($_POST['part'] ?? '');
-    $row = settings_all();
-    $sets = [];
-    if ($part === 'intro') {
-        foreach (['name_fa', 'name_en', 'bio_fa', 'bio_en'] as $k) {
-            $sets[$k] = substr(trim((string) ($_POST[$k] ?? '')), 0, 500);
-        }
-    } elseif ($part === 'lang') {
-        $showFa = (($_POST['show_fa'] ?? '') === '1') ? '1' : '0';
-        $showEn = (($_POST['show_en'] ?? '') === '1') ? '1' : '0';
-        if ($showFa === '0' && $showEn === '0') {
-            out(['error' => 'Keep at least one language on'], 400);
-        }
-        $lang = (($_POST['default_lang'] ?? '') === 'en') ? 'en' : 'fa';
-        if (($lang === 'fa' && $showFa === '0') || ($lang === 'en' && $showEn === '0')) {
-            $lang = $showFa === '1' ? 'fa' : 'en';
-        }
-        $sets = ['show_fa' => $showFa, 'show_en' => $showEn, 'default_lang' => $lang];
-    } elseif ($part === 'pwa') {
+    if ($part === 'pwa') {
         $color = strtolower(trim((string) ($_POST['theme_color'] ?? '')));
         if (!preg_match('/^#[0-9a-f]{6}$/', $color)) {
             $color = '#6c5ce7';
         }
         $sets = [
-            'app_name' => substr(trim((string) ($_POST['app_name'] ?? '')), 0, 80),
-            'short_name' => substr(trim((string) ($_POST['short_name'] ?? '')), 0, 20),
+            'app_name' => substr(trim((string) ($_POST['app_name'] ?? '')), 0, 80) ?: 'MRKMonitor',
+            'short_name' => substr(trim((string) ($_POST['short_name'] ?? '')), 0, 20) ?: 'Monitor',
             'theme_color' => $color,
         ];
     } elseif ($part === 'general') {
@@ -160,10 +173,7 @@ if ($a === 'save') {
         if (!in_array($tz, timezone_identifiers_list(), true)) {
             $tz = 'Asia/Tehran';
         }
-        $sets = [
-            'tz' => $tz,
-            'show_help' => (($_POST['show_help'] ?? '') === '1') ? '1' : '0',
-        ];
+        $sets = ['tz' => $tz];
     } else {
         out(['error' => 'Unknown part'], 400);
     }
@@ -171,23 +181,47 @@ if ($a === 'save') {
     foreach ($sets as $k => $v) {
         $up->execute([$k, $v]);
     }
-    $reload = $part === 'lang' && ($sets['default_lang'] ?? '') !== ($row['default_lang'] ?? 'fa');
-    out(['ok' => 1, 'reload' => $reload]);
+    out(['ok' => 1, 'reload' => $part === 'pwa']);
 }
 
 if ($a === 'password') {
-    $st = $db->prepare('SELECT id, pass FROM admins WHERE id = ?');
-    $st->execute([(int) $_SESSION['uid']]);
-    $row = $st->fetch();
-    if (!$row || !password_verify((string) ($_POST['cur'] ?? ''), (string) $row['pass'])) {
+    if (!password_verify((string) ($_POST['cur'] ?? ''), (string) $admin['pass'])) {
         out(['error' => 'Current password is wrong'], 400);
     }
     $new = (string) ($_POST['new'] ?? '');
     if (strlen($new) < 10) {
         out(['error' => 'New password needs at least 10 characters'], 400);
     }
-    $db->prepare('UPDATE admins SET pass = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), (int) $row['id']]);
+    $db->prepare('UPDATE admins SET pass = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), (int) $admin['id']]);
     out(['ok' => 1]);
+}
+
+if ($a === 'totp_begin') {
+    $secret = totp_secret();
+    $_SESSION['totp_pending'] = $secret;
+    out([
+        'ok' => 1,
+        'secret' => $secret,
+        'uri' => totp_uri($secret, (string) $admin['username']),
+    ]);
+}
+
+if ($a === 'totp_confirm') {
+    $secret = (string) ($_SESSION['totp_pending'] ?? '');
+    if ($secret === '' || !totp_check($secret, (string) ($_POST['code'] ?? ''))) {
+        out(['error' => 'Authenticator code is wrong'], 400);
+    }
+    $db->prepare('UPDATE admins SET totp_secret = ?, totp_on = 1 WHERE id = ?')->execute([$secret, (int) $admin['id']]);
+    unset($_SESSION['totp_pending']);
+    out(['ok' => 1, 'totp' => 1]);
+}
+
+if ($a === 'totp_disable') {
+    if ((int) $admin['totp_on'] !== 1 || !totp_check((string) $admin['totp_secret'], (string) ($_POST['code'] ?? ''))) {
+        out(['error' => 'Authenticator code is wrong'], 400);
+    }
+    $db->prepare("UPDATE admins SET totp_secret = '', totp_on = 0 WHERE id = ?")->execute([(int) $admin['id']]);
+    out(['ok' => 1, 'totp' => 0]);
 }
 
 if ($a === 'update') {
