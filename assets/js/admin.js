@@ -111,6 +111,7 @@ $(function () {
   function setNav(open) {
     $('body').toggleClass('nav-open', open);
     $('#menu').attr({ 'aria-expanded': open ? 'true' : 'false', 'aria-label': open ? 'Close' : 'Menu' });
+    if (open) $('body').trigger('mrk-nav');
   }
   $('#menu').attr('aria-label', 'Menu').on('click', () => setNav(!$('body').hasClass('nav-open')));
 
@@ -436,6 +437,7 @@ $(function () {
     $('#add-fab').attr('aria-expanded', 'false');
     stopAddWatch();
   }
+  $('body').on('mrk-nav', closeAdd);
   function addForm() {
     return $('<form class="help">').append(
       $('<h2>').text('Add server'),

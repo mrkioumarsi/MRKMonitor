@@ -387,20 +387,23 @@ html[data-theme=dark] .add-sheet button.btn.add-save {
         background: currentColor;
         transition: transform .42s cubic-bezier(.22, 1, .36, 1), opacity .25s ease
     }
-    .add-fab span {
+    .add-fab .plus {
+        position: absolute;
+        inset: 0;
+        transition: transform .42s cubic-bezier(.22, 1, .36, 1)
+    }
+    body.add-open .add-fab .plus { transform: rotate(45deg) }
+    .add-fab .plus span {
         position: absolute;
         left: 50%;
         top: 50%;
         width: 18px;
         height: 2px;
         border-radius: 2px;
-        background: currentColor;
-        transition: transform .42s cubic-bezier(.22, 1, .36, 1)
+        background: currentColor
     }
-    .add-fab span:nth-child(1) { transform: translate(-50%, -50%) rotate(0deg) }
-    .add-fab span:nth-child(2) { transform: translate(-50%, -50%) rotate(90deg) }
-    body.add-open .add-fab span:nth-child(1) { transform: translate(-50%, -50%) rotate(45deg) }
-    body.add-open .add-fab span:nth-child(2) { transform: translate(-50%, -50%) rotate(-45deg) }
+    .add-fab .plus span:nth-child(1) { transform: translate(-50%, -50%) }
+    .add-fab .plus span:nth-child(2) { transform: translate(-50%, -50%) rotate(90deg) }
     body.nav-open .menu-fab span:nth-child(1) { transform: translateY(7px) rotate(45deg) }
     body.nav-open .menu-fab span:nth-child(2) { opacity: 0 }
     body.nav-open .menu-fab span:nth-child(3) { transform: translateY(-7px) rotate(-45deg) }
