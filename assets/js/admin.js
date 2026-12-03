@@ -146,12 +146,15 @@ $(function () {
     mem: ['RAM', '#00b4d8'],
     disk: ['Disk', '#e08a00'],
     swap: ['Swap', '#a855f7'],
-    net: ['Network', '#1f9d55'],
     load: ['Load', '#5d5b78']
   };
+  const NIC_COLORS = ['#1f9d55', '#14964c', '#3ecf7a', '#0f7a40', '#67d99a', '#0b5e32', '#8ee4b3', '#127a45'];
   let histKey = 'all';
   let histRange = '1d';
   let histData = [];
+  let nicNames = [];
+  let nicPick = '';
+  let trendWait = false;
   function smooth(c, pts) {
     c.moveTo(pts[0].x, pts[0].y);
     for (let i = 0; i < pts.length - 1; i++) {
@@ -162,29 +165,73 @@ $(function () {
       c.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6, p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y);
     }
   }
+  function seriesSpec() {
+    const spec = [
+      ['mem', SERIES.mem[1]],
+      ['cpu', SERIES.cpu[1]],
+      ['disk', SERIES.disk[1]],
+      ['swap', SERIES.swap[1]]
+    ];
+    nicNames.forEach((name, i) => spec.push(['nic:' + name, NIC_COLORS[i % NIC_COLORS.length]]));
+    spec.push(['load', SERIES.load[1]]);
+    return spec;
+  }
+  function nicScale(data, name) {
+    let maxU = 0, maxB = 0;
+    data.forEach(p => {
+      const row = p.nics && p.nics[name];
+      if (!row) return;
+      maxU = Math.max(maxU, +row.u || 0);
+      maxB = Math.max(maxB, +row.b || 0);
+    });
+    return { maxU: maxU, maxB: maxB };
+  }
+  function pointY(p, key, scales) {
+    if (key.indexOf('nic:') === 0) {
+      const name = key.slice(4);
+      const row = (p.nics && p.nics[name]) || {};
+      const scale = scales[name] || { maxU: 0, maxB: 0 };
+      if (scale.maxU > 0) return +row.u || 0;
+      if (scale.maxB > 0) return Math.max(0, Math.min(100, (+row.b || 0) / scale.maxB * 100));
+      return 0;
+    }
+    return +p[key] || 0;
+  }
   function drawTrend() {
     const canvas = document.getElementById('trend');
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 320;
+    const w = canvas.clientWidth;
     const h = canvas.clientHeight || 220;
+    if (w < 20) {
+      if (!trendWait) {
+        trendWait = true;
+        requestAnimationFrame(() => { trendWait = false; drawTrend(); });
+      }
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
     const c = canvas.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
-    const data = histData || [];
-    const keys = histKey === 'all' ? Object.keys(SERIES) : [histKey];
+    let data = histData || [];
+    if (data.length === 1) data = [data[0], data[0]];
     if (data.length < 2) return;
+    const spec = seriesSpec();
+    const keys = histKey === 'all' ? spec : spec.filter(s => s[0] === histKey);
+    const scales = {};
+    nicNames.forEach(name => { scales[name] = nicScale(data, name); });
     const pad = { t: 12, r: 8, b: 16, l: 8 };
     const iw = w - pad.l - pad.r;
     const ih = h - pad.t - pad.b;
     const base = pad.t + ih;
-    keys.forEach(key => {
-      const color = SERIES[key][1];
+    keys.forEach(item => {
+      const key = item[0];
+      const color = item[1];
       const pts = data.map((p, i) => ({
-        x: pad.l + (data.length === 1 ? iw / 2 : i / (data.length - 1) * iw),
-        y: pad.t + ih - (Math.max(0, Math.min(100, +p[key] || 0)) / 100) * ih
+        x: pad.l + (i / (data.length - 1)) * iw,
+        y: pad.t + ih - (Math.max(0, Math.min(100, pointY(p, key, scales))) / 100) * ih
       }));
       const fade = c.createLinearGradient(0, pad.t, 0, base);
       fade.addColorStop(0, color + '55');
@@ -204,6 +251,27 @@ $(function () {
       c.lineCap = 'round';
       c.stroke();
     });
+  }
+  function fillSeries() {
+    const sel = document.getElementById('series');
+    if (!sel) return;
+    const want = ['all', 'mem', 'cpu', 'disk', 'swap'].concat(nicNames.map(n => 'nic:' + n)).concat(['load']);
+    const labels = { all: 'All', mem: 'RAM', cpu: 'CPU', disk: 'Disk', swap: 'Swap', load: 'Load' };
+    nicNames.forEach(n => { labels['nic:' + n] = n; });
+    if (sel.getAttribute('data-opts') === want.join('|')) {
+      sel.value = histKey;
+      return;
+    }
+    sel.setAttribute('data-opts', want.join('|'));
+    sel.innerHTML = '';
+    want.forEach(v => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = labels[v];
+      sel.appendChild(o);
+    });
+    if (want.indexOf(histKey) < 0) histKey = 'all';
+    sel.value = histKey;
   }
   function drawQr(box, text) {
     if (!box || !text || typeof qrcode !== 'function') return;
@@ -256,20 +324,56 @@ $(function () {
     while (b >= 1024 && i < 3) { b /= 1024; i++; }
     return (i ? b.toFixed(1) : Math.round(b)) + ' ' + u[i];
   }
-  function nicText(m) {
-    const mbps = +m.net_mbps || 0;
-    let sp = 'Link down';
-    if (mbps >= 1000) sp = (mbps % 1000 ? (mbps / 1000).toFixed(1) : String(mbps / 1000)) + ' Gb/s';
-    else if (mbps > 0) sp = mbps + ' Mb/s';
-    return (m.net_kind || 'Network') + ' · ' + sp;
+  function namesOf(m) {
+    const out = [];
+    ((m && m.nics) || []).forEach(n => {
+      const name = String((n && n.name) || '');
+      if (name && name !== 'none' && out.indexOf(name) < 0) out.push(name);
+    });
+    return out;
+  }
+  function useNics(m) {
+    const names = namesOf(m);
+    if (!nicPick || names.indexOf(nicPick) < 0) nicPick = names[0] || '';
+    nicNames = names;
+    return names;
+  }
+  function pickedNic(m) {
+    const rows = (m && m.nics) || [];
+    for (let i = 0; i < rows.length; i++) if (rows[i].name === nicPick) return rows[i];
+    return rows[0] || null;
+  }
+  function linkUp(n) {
+    if (!n || !n.name || n.name === 'none') return false;
+    if (n.up === 0 || n.up === '0' || n.up === false) return false;
+    return true;
   }
   function netPct(m) {
-    const mbps = +m.net_mbps || 0;
+    if (!m) return 0;
+    const mbps = +(m.mbps != null ? m.mbps : m.net_mbps) || 0;
+    const rx = +(m.rx != null ? m.rx : m.net_rx) || 0;
+    const tx = +(m.tx != null ? m.tx : m.net_tx) || 0;
     if (mbps <= 0) return 0;
-    return Math.max(0, Math.min(100, (((+m.net_rx || 0) + (+m.net_tx || 0)) * 8) / (mbps * 1000000) * 100));
+    return Math.max(0, Math.min(100, ((rx + tx) * 8) / (mbps * 1000000) * 100));
+  }
+  function paintNet(m) {
+    const $g = $('#sbody [data-k=net]');
+    if (!$g.length || !m) return;
+    const names = useNics(m);
+    const nic = pickedNic(m);
+    $g.find('.niclab').text(nic ? nic.name : 'Network');
+    if (names.length > 1) $g.find('.caret').removeAttr('hidden');
+    else $g.find('.caret').attr('hidden', 'hidden');
+    const rx = nic ? (+nic.rx || 0) : 0;
+    const tx = nic ? (+nic.tx || 0) : 0;
+    const up = linkUp(nic);
+    setGauge($g, netPct(nic), rate(rx + tx), '', '#1f9d55');
+    $g.find('small').html('<i class="fa-solid ' + (up ? 'fa-caret-up' : 'fa-caret-down') + '"></i>' + (up ? 'Link up' : 'Link down')).css('color', up ? '#1f9d55' : 'var(--mut)');
   }
   function liveBody() {
-    return '<div class="sgauges">'
+    return '<div class="chartop"><select id="series"></select><select id="range"><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
+      + '<canvas class="trend" id="trend"></canvas>'
+      + '<div class="sgauges">'
       + gaugeBox('mem', 'fa-memory', 'RAM')
       + gaugeBox('cpu', 'fa-microchip', 'CPU')
       + gaugeBox('disk', 'fa-hard-drive', 'Disk')
@@ -277,8 +381,6 @@ $(function () {
       + gaugeBox('net', 'fa-network-wired', 'Network')
       + gaugeBox('load', 'fa-gauge-high', 'Load')
       + '</div><p class="host" id="m-up"></p>'
-      + '<div class="chartop"><select id="series"><option value="all">All</option><option value="mem">RAM</option><option value="cpu">CPU</option><option value="disk">Disk</option><option value="swap">Swap</option><option value="net">Network</option><option value="load">Load</option></select><select id="range"><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
-      + '<canvas class="trend" id="trend"></canvas>'
       + '<p>Running services (<span id="m-svc-n">0</span>)</p><div class="svc" id="svc"></div>';
   }
   function paintServer(s) {
@@ -286,7 +388,6 @@ $(function () {
     const y = window.scrollY;
     if (!$('#srv').length) {
       $('#main').html('<article class="glass pad" id="srv">'
-        + '<h2><span id="shost"></span> <small id="shealth" style="color:var(--mut)"></small></h2>'
         + '<p class="host" id="shostline"></p><div id="sbody"></div>'
         + '<p>Install command</p><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
         + '<p>Agent commands</p><code class="sel" id="ocmd"></code>'
@@ -315,9 +416,9 @@ $(function () {
       });
     }
     const m = s.m;
-    $('#title, #shost').text(s.host || s.name);
-    $('#shealth').text(AV[s.status] || '').css('color', toneOf(s));
-    $('#shostline').text([s.ip, s.os_family || '', s.os || ''].filter(Boolean).join(' · '));
+    $('#title').text(s.host || s.name);
+    $('#sos').text(s.os || s.os_family || '');
+    $('#shostline').text(s.ip || '').toggle(!!s.ip);
     $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
     syncInstall();
@@ -332,12 +433,12 @@ $(function () {
       setGauge($('#sbody [data-k=cpu]'), m.cpu, cores + ' cores', (+m.cpu).toFixed(1) + '%');
       setGauge($('#sbody [data-k=disk]'), pc(m.disk_used, m.disk_total), fb(m.disk_used) + ' / ' + fb(m.disk_total), pc(m.disk_used, m.disk_total) + '%');
       setGauge($('#sbody [data-k=swap]'), pc(m.swap_used, m.swap_total), fb(m.swap_used) + ' / ' + fb(m.swap_total), pc(m.swap_used, m.swap_total) + '%');
-      setGauge($('#sbody [data-k=net]'), netPct(m), rate((+m.net_rx || 0) + (+m.net_tx || 0)), nicText(m), '#1f9d55');
+      paintNet(m);
       setGauge($('#sbody [data-k=load]'), loadp, (+m.load1).toFixed(2), cores + ' cores');
       $('#m-up').data({ base: m.uptime, seen: s.last_seen, st: s.status }).text('Up ' + uptime(m.uptime, s.status === 'online' ? s.last_seen : 0));
       $('#m-svc-n').text((s.services || []).length);
       $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
-      $('#series').val(histKey);
+      fillSeries();
       $('#range').val(histRange);
       drawTrend();
     }
@@ -373,7 +474,16 @@ $(function () {
         drawTrend();
       });
     };
+    $(document).on('click', '#nic-next', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (nicNames.length < 2) return;
+      const i = Math.max(0, nicNames.indexOf(nicPick));
+      nicPick = nicNames[(i + 1) % nicNames.length];
+      if (current && current.m) paintNet(current.m);
+    });
     $(document).on('change', '#series', function () { histKey = this.value; drawTrend(); });
+    window.addEventListener('resize', () => drawTrend());
     $(document).on('change', '#range', function () { histRange = this.value; loadHist(); });
     load();
     loadHist();
@@ -418,7 +528,10 @@ $(function () {
     return n + u[i];
   }
   function gaugeBox(key, icon, label) {
-    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i><span>' + label + '</span></div><em class="amt">—</em><small>—</small></div>';
+    const name = key === 'net'
+      ? '<span class="nicrow"><span class="niclab">' + label + '</span><button class="caret" id="nic-next" type="button" hidden aria-label="Next adapter"></button></span>'
+      : '<span>' + label + '</span>';
+    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i>' + name + '</div><em class="amt">—</em><small>—</small></div>';
   }
   function heatColor(p) {
     const g = [31, 157, 85], o = [224, 138, 0], r = [226, 59, 50];

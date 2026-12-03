@@ -138,41 +138,56 @@ OS_FAMILY=$(
       ;;
   esac
 )
-net_now() {
-  local iface rx tx speed kind b d
-  iface=$(ip -o route show default 2>/dev/null | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }' || true)
-  iface=$(printf '%s' "$iface" | tr -cd 'A-Za-z0-9_.:-')
-  if [ -z "$iface" ] || [ ! -d "/sys/class/net/$iface" ]; then
-    iface=
-    for d in /sys/class/net/*; do
-      [ -e "$d" ] || continue
-      b=${d##*/}
-      [ "$b" = "lo" ] && continue
-      iface=$b
-      break
-    done
+nic_names() {
+  local def b d seen
+  def=$(ip -o route show default 2>/dev/null | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }' || true)
+  def=$(printf '%s' "$def" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
+  seen=' '
+  if [ -n "$def" ] && [ "$def" != "lo" ] && [ -d "/sys/class/net/$def" ]; then
+    printf '%s\n' "$def"
+    seen=" $def "
   fi
-  iface=$(printf '%s' "$iface" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
-  if [ -z "$iface" ]; then
-    printf '0 0 0 none Ethernet\n'
-    return
-  fi
-  rx=$(cat "/sys/class/net/$iface/statistics/rx_bytes" 2>/dev/null || printf '0')
-  tx=$(cat "/sys/class/net/$iface/statistics/tx_bytes" 2>/dev/null || printf '0')
-  speed=$(cat "/sys/class/net/$iface/speed" 2>/dev/null || printf '0')
+  for d in /sys/class/net/*; do
+    [ -e "$d" ] || continue
+    b=${d##*/}
+    [ "$b" = "lo" ] && continue
+    case "$b" in
+      veth*) continue ;;
+    esac
+    case "$seen" in
+      *" $b "*) continue ;;
+    esac
+    printf '%s\n' "$b"
+    seen="$seen$b "
+  done
+}
+nic_one() {
+  local nic="$1" rx tx speed up kind oper car
+  rx=$(cat "/sys/class/net/$nic/statistics/rx_bytes" 2>/dev/null || printf '0')
+  tx=$(cat "/sys/class/net/$nic/statistics/tx_bytes" 2>/dev/null || printf '0')
+  speed=$(cat "/sys/class/net/$nic/speed" 2>/dev/null || printf '0')
   case "$speed" in
-    ''|*[!0-9]*) speed=0 ;;
+    ''|*[!0-9-]*) speed=0 ;;
   esac
+  if ! [ "$speed" -ge 1 ] 2>/dev/null; then speed=0; fi
+  oper=$(cat "/sys/class/net/$nic/operstate" 2>/dev/null || printf 'down')
+  car=$(cat "/sys/class/net/$nic/carrier" 2>/dev/null || printf '0')
+  up=0
+  [ "$oper" = "up" ] || [ "$car" = "1" ] && up=1
   kind=Ethernet
-  if [ -d "/sys/class/net/$iface/wireless" ] || [ -e "/sys/class/net/$iface/phy80211" ]; then
+  if [ -d "/sys/class/net/$nic/wireless" ] || [ -e "/sys/class/net/$nic/phy80211" ]; then
     kind=Wi-Fi
   fi
-  printf '%s %s %s %s %s\n' "$rx" "$tx" "$speed" "$iface" "$kind"
+  printf '%s %s %s %s %s\n' "$rx" "$tx" "$speed" "$up" "$kind"
 }
+declare -A PREV_RX PREV_TX
+while IFS= read -r nic; do
+  [ -n "$nic" ] || continue
+  read -r rx tx _ _ _ < <(nic_one "$nic")
+  PREV_RX[$nic]=$(num "$rx")
+  PREV_TX[$nic]=$(num "$tx")
+done < <(nic_names)
 read -r _ T1 I1 _ < <(sample 0 0)
-read -r PREV_RX PREV_TX _ _ _ < <(net_now)
-PREV_RX=$(num "$PREV_RX")
-PREV_TX=$(num "$PREV_TX")
 while true; do
   sleep "$INTERVAL"
   read -r CPU T1 I1 L1 L5 L15 MT MU ST SU UP < <(sample "$T1" "$I1")
@@ -185,24 +200,48 @@ while true; do
   else
     DISK_N=$((DISK_N - 1))
   fi
-  read -r NRX NTX NET_MBPS NET_NAME NET_KIND < <(net_now)
-  NRX=$(num "$NRX"); NTX=$(num "$NTX"); NET_MBPS=$(num "$NET_MBPS")
-  NET_MBPS=${NET_MBPS%.*}
-  case "$NET_MBPS" in ''|*[!0-9]*) NET_MBPS=0 ;; esac
-  dr=$((NRX - PREV_RX)); dx=$((NTX - PREV_TX))
-  [ "$dr" -lt 0 ] && dr=0
-  [ "$dx" -lt 0 ] && dx=0
-  NET_RX=$((dr / INTERVAL))
-  NET_TX=$((dx / INTERVAL))
-  PREV_RX=$NRX
-  PREV_TX=$NTX
-  NET_NAME=$(printf '%s' "$NET_NAME" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
-  [ -n "$NET_NAME" ] || NET_NAME=none
-  case "$NET_KIND" in
-    Ethernet|Wi-Fi) ;;
-    *) NET_KIND=Ethernet ;;
-  esac
-  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\""
+  NICS_JSON='['
+  NSEP=''
+  NCOUNT=0
+  NET_RX=0
+  NET_TX=0
+  NET_MBPS=0
+  NET_NAME=none
+  NET_KIND=Ethernet
+  NET_UP=0
+  while IFS= read -r nic; do
+    [ -n "$nic" ] || continue
+    NCOUNT=$((NCOUNT + 1))
+    [ "$NCOUNT" -gt 8 ] && break
+    read -r NRX NTX NET_MBPS_ONE NET_UP_ONE NET_KIND_ONE < <(nic_one "$nic")
+    NRX=$(num "$NRX"); NTX=$(num "$NTX")
+    case "$NET_MBPS_ONE" in ''|*[!0-9]*) NET_MBPS_ONE=0 ;; esac
+    case "$NET_KIND_ONE" in Ethernet|Wi-Fi) ;; *) NET_KIND_ONE=Ethernet ;; esac
+    [ "$NET_UP_ONE" = "1" ] || NET_UP_ONE=0
+    set +u
+    PRX=${PREV_RX[$nic]:-$NRX}
+    PTX=${PREV_TX[$nic]:-$NTX}
+    set -u
+    dr=$((NRX - PRX)); dx=$((NTX - PTX))
+    [ "$dr" -lt 0 ] && dr=0
+    [ "$dx" -lt 0 ] && dx=0
+    RR=$((dr / INTERVAL))
+    TT=$((dx / INTERVAL))
+    PREV_RX[$nic]=$NRX
+    PREV_TX[$nic]=$NTX
+    if [ "$NCOUNT" -eq 1 ]; then
+      NET_RX=$RR
+      NET_TX=$TT
+      NET_MBPS=$NET_MBPS_ONE
+      NET_NAME=$nic
+      NET_KIND=$NET_KIND_ONE
+      NET_UP=$NET_UP_ONE
+    fi
+    NICS_JSON="$NICS_JSON$NSEP{\"name\":\"$nic\",\"kind\":\"$NET_KIND_ONE\",\"rx\":$RR,\"tx\":$TT,\"mbps\":$NET_MBPS_ONE,\"up\":$NET_UP_ONE}"
+    NSEP=','
+  done < <(nic_names)
+  NICS_JSON="$NICS_JSON]"
+  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\",\"net_up\":$NET_UP,\"nics\":$NICS_JSON"
   if [ "$svc_at" -ge 0 ] && [ $((SECONDS - svc_at)) -ge 60 ]; then
     JSON="$JSON,\"services\":$SVC,\"failed\":$FAIL"
   fi

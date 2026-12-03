@@ -153,7 +153,8 @@ if ($a === 'history') {
     if (!isset($map[$range])) {
         $range = '1d';
     }
-    [$span, $bucket] = $map[$range];
+    [$span, $step] = $map[$range];
+    $step = max(60, (int) $step);
     $st = $db->prepare('SELECT * FROM servers WHERE id = ?');
     $st->execute([$id]);
     $sv = $st->fetch();
@@ -162,26 +163,73 @@ if ($a === 'history') {
     }
     $pub = server_public($sv, latest_metric($id));
     $from = time() - $span;
-    $points = [];
+    $by = [];
+    try {
+    $take = static function (array $rows) use (&$by): void {
+        foreach ($rows as $p) {
+            $b = (int) $p['b'];
+            $by[$b] = [
+                'cpu' => round((float) $p['cpu'], 1),
+                'mem' => round((float) $p['mem'], 1),
+                'disk' => round((float) $p['disk'], 1),
+                'swap' => round((float) $p['swap'], 1),
+                'load' => round((float) $p['load'], 1),
+                'nics' => [],
+            ];
+        }
+    };
     if ($range === '1m' || $range === '6m') {
-        $q = $db->prepare('SELECT (FLOOR(ts / ?) * ?) AS b, SUM(cpu_sum) / SUM(n) AS cpu, SUM(mem_sum) / SUM(n) AS mem, SUM(disk_sum) / SUM(n) AS disk, SUM(swap_sum) / SUM(n) AS swap, SUM(net_sum) / SUM(n) AS net, SUM(load_sum) / SUM(n) AS load FROM metric_roll WHERE server_id = ? AND ts >= ? GROUP BY 1 ORDER BY b');
-        $q->execute([$bucket, $bucket, $id, $from]);
-        $points = $q->fetchAll();
+        $q = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, SUM(cpu_sum) / SUM(n) AS cpu, SUM(mem_sum) / SUM(n) AS mem, SUM(disk_sum) / SUM(n) AS disk, SUM(swap_sum) / SUM(n) AS swap, SUM(load_sum) / SUM(n) AS load FROM metric_roll WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . ') ORDER BY b');
+        $take($q->fetchAll());
     }
-    if (!$points) {
-        $q = $db->prepare('SELECT (FLOOR(ts / ?) * ?) AS b, AVG(cpu) AS cpu, AVG(CASE WHEN mem_total > 0 THEN mem_used / mem_total * 100 ELSE 0 END) AS mem, AVG(CASE WHEN disk_total > 0 THEN disk_used / disk_total * 100 ELSE 0 END) AS disk, AVG(CASE WHEN swap_total > 0 THEN swap_used / swap_total * 100 ELSE 0 END) AS swap, AVG(CASE WHEN net_mbps > 0 THEN LEAST(100, (net_rx + net_tx) * 8 / (net_mbps * 1000000) * 100) ELSE 0 END) AS net, AVG(LEAST(100, load1 / GREATEST(cores, 1) * 100)) AS load FROM metrics WHERE server_id = ? AND ts >= ? GROUP BY 1 ORDER BY b');
-        $q->execute([$bucket, $bucket, $id, $from]);
-        $points = $q->fetchAll();
+    if (!$by) {
+        $q = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, AVG(cpu) AS cpu, AVG(CASE WHEN mem_total > 0 THEN mem_used / mem_total * 100 ELSE 0 END) AS mem, AVG(CASE WHEN disk_total > 0 THEN disk_used / disk_total * 100 ELSE 0 END) AS disk, AVG(CASE WHEN swap_total > 0 THEN swap_used / swap_total * 100 ELSE 0 END) AS swap, AVG(LEAST(100, load1 / GREATEST(cores, 1) * 100)) AS load FROM metrics WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . ') ORDER BY b');
+        $take($q->fetchAll());
     }
+    try {
+        $nq = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, name, SUM(util_sum) / SUM(n) AS u, SUM(bps_sum) / SUM(n) AS bps FROM metric_nic WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . '), name ORDER BY b');
+        foreach ($nq->fetchAll() as $r) {
+            $b = (int) $r['b'];
+            if (!isset($by[$b])) {
+                $by[$b] = ['cpu' => 0, 'mem' => 0, 'disk' => 0, 'swap' => 0, 'load' => 0, 'nics' => []];
+            }
+            $name = (string) $r['name'];
+            if ($name === '') {
+                continue;
+            }
+            $by[$b]['nics'][$name] = ['u' => round((float) $r['u'], 1), 'b' => round((float) $r['bps'], 1)];
+        }
+    } catch (Throwable $e) {
+    }
+    if ($by && !array_filter($by, static fn ($p) => $p['nics'])) {
+        try {
+            $fq = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, MAX(net_name) AS name, AVG(net_rx + net_tx) AS bps, AVG(CASE WHEN net_mbps > 0 THEN LEAST(100, (net_rx + net_tx) * 8 / (net_mbps * 1000000) * 100) ELSE 0 END) AS u FROM metrics WHERE server_id = ' . $id . ' AND ts >= ' . $from . " AND net_name <> '' GROUP BY FLOOR(ts / " . $step . ')');
+            foreach ($fq->fetchAll() as $r) {
+                $b = (int) $r['b'];
+                $name = (string) $r['name'];
+                if ($name === '' || $name === 'none' || !isset($by[$b])) {
+                    continue;
+                }
+                $by[$b]['nics'][$name] = ['u' => round((float) $r['u'], 1), 'b' => round((float) $r['bps'], 1)];
+            }
+        } catch (Throwable $e) {
+        }
+    }
+    } catch (Throwable $e) {
+        $by = [];
+    }
+    ksort($by);
     $dead = ($pub['status'] ?? '') === 'off' || ($pub['status'] ?? '') === 'stopped';
     $outp = [];
-    foreach ($points as $p) {
-        $one = [];
-        foreach (['cpu', 'mem', 'disk', 'swap', 'net', 'load'] as $k) {
-            $v = $dead ? 0 : max(0, min(100, (float) $p[$k]));
-            $one[$k] = round($v, 1);
+    foreach ($by as $p) {
+        if ($dead) {
+            $p = ['cpu' => 0, 'mem' => 0, 'disk' => 0, 'swap' => 0, 'load' => 0, 'nics' => []];
+        } else {
+            foreach (['cpu', 'mem', 'disk', 'swap', 'load'] as $k) {
+                $p[$k] = round(max(0, min(100, (float) $p[$k])), 1);
+            }
         }
-        $outp[] = $one;
+        $outp[] = $p;
     }
     out(['points' => $outp]);
 }
@@ -244,6 +292,7 @@ if ($a === 'delete') {
     $id = (int) ($_POST['id'] ?? 0);
     $db->prepare('DELETE FROM metrics WHERE server_id = ?')->execute([$id]);
     $db->prepare('DELETE FROM metric_roll WHERE server_id = ?')->execute([$id]);
+    $db->prepare('DELETE FROM metric_nic WHERE server_id = ?')->execute([$id]);
     $db->prepare('DELETE FROM servers WHERE id = ?')->execute([$id]);
     out(['ok' => 1]);
 }

@@ -199,7 +199,17 @@ function ensure_schema(): void
         net_mbps INT NOT NULL DEFAULT 0,
         net_name VARCHAR(40) NOT NULL DEFAULT '',
         net_kind VARCHAR(16) NOT NULL DEFAULT '',
+        nics TEXT NULL,
         KEY server_ts (server_id, ts)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $db->exec("CREATE TABLE IF NOT EXISTS metric_nic (
+        server_id INT NOT NULL,
+        ts INT UNSIGNED NOT NULL,
+        name VARCHAR(40) NOT NULL,
+        n INT UNSIGNED NOT NULL DEFAULT 0,
+        util_sum DOUBLE NOT NULL DEFAULT 0,
+        bps_sum DOUBLE NOT NULL DEFAULT 0,
+        PRIMARY KEY (server_id, ts, name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $db->exec("CREATE TABLE IF NOT EXISTS metric_roll (
         server_id INT NOT NULL,
@@ -226,6 +236,7 @@ function ensure_schema(): void
     mrk_add_col('metrics', 'net_mbps', 'ALTER TABLE metrics ADD net_mbps INT NOT NULL DEFAULT 0');
     mrk_add_col('metrics', 'net_name', "ALTER TABLE metrics ADD net_name VARCHAR(40) NOT NULL DEFAULT ''");
     mrk_add_col('metrics', 'net_kind', "ALTER TABLE metrics ADD net_kind VARCHAR(16) NOT NULL DEFAULT ''");
+    mrk_add_col('metrics', 'nics', 'ALTER TABLE metrics ADD nics TEXT NULL');
     mrk_widen_ip();
 }
 
@@ -561,6 +572,41 @@ function kb_bytes(int|float|string $kb): int
     return (int) round(((float) $kb) * 1024);
 }
 
+function normalize_nics(mixed $raw): array
+{
+    if (!is_array($raw)) {
+        return [];
+    }
+    $out = [];
+    $seen = [];
+    foreach ($raw as $nic) {
+        if (!is_array($nic)) {
+            continue;
+        }
+        $name = substr((string) preg_replace('/[^A-Za-z0-9_.:-]/', '', (string) ($nic['name'] ?? '')), 0, 40);
+        if ($name === '' || $name === 'lo' || $name === 'none' || isset($seen[$name])) {
+            continue;
+        }
+        $seen[$name] = 1;
+        $kind = (string) ($nic['kind'] ?? '');
+        if (!in_array($kind, ['Ethernet', 'Wi-Fi'], true)) {
+            $kind = 'Ethernet';
+        }
+        $out[] = [
+            'name' => $name,
+            'kind' => $kind,
+            'rx' => max(0, min(1000000000000, (int) ($nic['rx'] ?? 0))),
+            'tx' => max(0, min(1000000000000, (int) ($nic['tx'] ?? 0))),
+            'mbps' => max(0, min(1000000, (int) ($nic['mbps'] ?? 0))),
+            'up' => array_key_exists('up', $nic) ? (!empty($nic['up']) ? 1 : 0) : null,
+        ];
+        if (count($out) >= 8) {
+            break;
+        }
+    }
+    return $out;
+}
+
 function server_public(array $s, ?array $m, bool $withKey = false): array
 {
     $status = server_status($s);
@@ -594,6 +640,29 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
         $m['net_rx'] = 0;
         $m['net_tx'] = 0;
     }
+    $nics = [];
+    if ($m) {
+        if (!empty($m['nics'])) {
+            $decoded = json_decode((string) $m['nics'], true);
+            $nics = normalize_nics(is_array($decoded) ? $decoded : []);
+        }
+        if (!$nics && !empty($m['net_name']) && (string) $m['net_name'] !== 'none') {
+            $nics = normalize_nics([[
+                'name' => $m['net_name'],
+                'kind' => $m['net_kind'] ?? '',
+                'rx' => $m['net_rx'] ?? 0,
+                'tx' => $m['net_tx'] ?? 0,
+                'mbps' => $m['net_mbps'] ?? 0,
+            ]]);
+        }
+        if ($status === 'off' || $status === 'stopped') {
+            foreach ($nics as $i => $nic) {
+                $nics[$i]['rx'] = 0;
+                $nics[$i]['tx'] = 0;
+                $nics[$i]['up'] = 0;
+            }
+        }
+    }
     if ($m) {
         $out['m'] = [
             'ts' => (int) $m['ts'],
@@ -614,6 +683,7 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
             'net_mbps' => (int) ($m['net_mbps'] ?? 0),
             'net_name' => (string) ($m['net_name'] ?? ''),
             'net_kind' => (string) ($m['net_kind'] ?? ''),
+            'nics' => $nics,
             'svc_running' => (int) $m['svc_running'],
             'svc_failed' => (int) $m['svc_failed'],
         ];

@@ -49,6 +49,8 @@
     margin-bottom: 20px;
     min-height: 42px
 }
+.titles { min-width: 0 }
+.osline { margin: 2px 0 0; color: var(--mut); font-size: .92rem; font-weight: 600 }
 
 .content { min-width: 0; container-type: inline-size; container-name: panel }
 .part { margin-bottom: 20px }
@@ -145,6 +147,13 @@ html[data-theme=dark] .filepick { border-color: rgba(255, 255, 255, .28) }
     font-weight: 700
 }
 .gauge .mid i { font-size: .85rem; color: var(--ac) }
+.nicrow { display: flex; align-items: center; justify-content: center; gap: 3px; max-width: 92%; min-width: 0; pointer-events: auto }
+.niclab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.caret {
+    width: 0; height: 0; padding: 0; border: 0; flex: 0 0 auto; cursor: pointer; background: transparent; color: var(--tx);
+    border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor
+}
+.gauge small i { margin-right: 3px }
 .gauge .amt {
     display: block;
     margin-top: 1px;
@@ -220,7 +229,7 @@ body.sorting .grip { cursor: grabbing }
 }
 .chartop { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 4px 0 8px }
 .chartop select { width: auto; max-width: 48%; margin: 0 }
-canvas.trend { width: 100%; height: 220px; display: block }
+canvas.trend { width: 100%; height: 220px; display: block; margin: 0 0 14px }
 .back-desk {
     border: 2px solid transparent;
     color: var(--tx);

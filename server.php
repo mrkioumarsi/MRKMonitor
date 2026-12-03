@@ -45,10 +45,10 @@ $cfg = [
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=27">
-<link rel="stylesheet" href="assets/css/admin.css?v=27">
+<link rel="stylesheet" href="assets/css/app.css?v=28">
+<link rel="stylesheet" href="assets/css/admin.css?v=28">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="assets/js/admin.js?v=27" defer></script>
+<script src="assets/js/admin.js?v=28" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <div class="shell">
@@ -64,7 +64,7 @@ $cfg = [
     </div>
   </aside>
   <section class="content">
-    <header class="top"><h1 id="title">Server</h1><div id="actions"><a class="btn back-desk" href="./"><i class="fa-solid fa-arrow-left"></i> Back</a></div></header>
+    <header class="top"><div class="titles"><h1 id="title">Server</h1><p class="osline" id="sos"></p></div><div id="actions"><a class="btn back-desk" href="./"><i class="fa-solid fa-arrow-left"></i> Back</a></div></header>
     <div id="main"></div>
   </section>
   <button class="menu-fab" id="menu" type="button" aria-controls="menu-panel" aria-expanded="false"><span></span><span></span><span></span></button>
