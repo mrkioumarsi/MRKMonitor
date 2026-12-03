@@ -141,6 +141,51 @@ if ($a === 'detail') {
     out($row);
 }
 
+if ($a === 'history') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $range = (string) ($_POST['range'] ?? '1d');
+    $map = [
+        '1d' => [86400, 300],
+        '1w' => [604800, 1800],
+        '1m' => [2592000, 7200],
+        '6m' => [15552000, 43200],
+    ];
+    if (!isset($map[$range])) {
+        $range = '1d';
+    }
+    [$span, $bucket] = $map[$range];
+    $st = $db->prepare('SELECT * FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    $sv = $st->fetch();
+    if (!$sv) {
+        out(['error' => 'Not found'], 404);
+    }
+    $pub = server_public($sv, latest_metric($id));
+    $from = time() - $span;
+    $points = [];
+    if ($range === '1m' || $range === '6m') {
+        $q = $db->prepare('SELECT (FLOOR(ts / ?) * ?) AS b, SUM(cpu_sum) / SUM(n) AS cpu, SUM(mem_sum) / SUM(n) AS mem, SUM(disk_sum) / SUM(n) AS disk, SUM(swap_sum) / SUM(n) AS swap, SUM(net_sum) / SUM(n) AS net, SUM(load_sum) / SUM(n) AS load FROM metric_roll WHERE server_id = ? AND ts >= ? GROUP BY 1 ORDER BY b');
+        $q->execute([$bucket, $bucket, $id, $from]);
+        $points = $q->fetchAll();
+    }
+    if (!$points) {
+        $q = $db->prepare('SELECT (FLOOR(ts / ?) * ?) AS b, AVG(cpu) AS cpu, AVG(CASE WHEN mem_total > 0 THEN mem_used / mem_total * 100 ELSE 0 END) AS mem, AVG(CASE WHEN disk_total > 0 THEN disk_used / disk_total * 100 ELSE 0 END) AS disk, AVG(CASE WHEN swap_total > 0 THEN swap_used / swap_total * 100 ELSE 0 END) AS swap, AVG(CASE WHEN net_mbps > 0 THEN LEAST(100, (net_rx + net_tx) * 8 / (net_mbps * 1000000) * 100) ELSE 0 END) AS net, AVG(LEAST(100, load1 / GREATEST(cores, 1) * 100)) AS load FROM metrics WHERE server_id = ? AND ts >= ? GROUP BY 1 ORDER BY b');
+        $q->execute([$bucket, $bucket, $id, $from]);
+        $points = $q->fetchAll();
+    }
+    $dead = ($pub['status'] ?? '') === 'off' || ($pub['status'] ?? '') === 'stopped';
+    $outp = [];
+    foreach ($points as $p) {
+        $one = [];
+        foreach (['cpu', 'mem', 'disk', 'swap', 'net', 'load'] as $k) {
+            $v = $dead ? 0 : max(0, min(100, (float) $p[$k]));
+            $one[$k] = round($v, 1);
+        }
+        $outp[] = $one;
+    }
+    out(['points' => $outp]);
+}
+
 if ($a === 'add') {
     $host = substr(trim((string) ($_POST['host'] ?? '')), 0, 190);
     $addr = substr(trim((string) ($_POST['ip'] ?? '')), 0, 190);
@@ -198,6 +243,7 @@ if ($a === 'delete') {
     }
     $id = (int) ($_POST['id'] ?? 0);
     $db->prepare('DELETE FROM metrics WHERE server_id = ?')->execute([$id]);
+    $db->prepare('DELETE FROM metric_roll WHERE server_id = ?')->execute([$id]);
     $db->prepare('DELETE FROM servers WHERE id = ?')->execute([$id]);
     out(['ok' => 1]);
 }

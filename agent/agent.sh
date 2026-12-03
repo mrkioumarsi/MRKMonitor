@@ -138,7 +138,41 @@ OS_FAMILY=$(
       ;;
   esac
 )
+net_now() {
+  local iface rx tx speed kind b d
+  iface=$(ip -o route show default 2>/dev/null | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }' || true)
+  iface=$(printf '%s' "$iface" | tr -cd 'A-Za-z0-9_.:-')
+  if [ -z "$iface" ] || [ ! -d "/sys/class/net/$iface" ]; then
+    iface=
+    for d in /sys/class/net/*; do
+      [ -e "$d" ] || continue
+      b=${d##*/}
+      [ "$b" = "lo" ] && continue
+      iface=$b
+      break
+    done
+  fi
+  iface=$(printf '%s' "$iface" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
+  if [ -z "$iface" ]; then
+    printf '0 0 0 none Ethernet\n'
+    return
+  fi
+  rx=$(cat "/sys/class/net/$iface/statistics/rx_bytes" 2>/dev/null || printf '0')
+  tx=$(cat "/sys/class/net/$iface/statistics/tx_bytes" 2>/dev/null || printf '0')
+  speed=$(cat "/sys/class/net/$iface/speed" 2>/dev/null || printf '0')
+  case "$speed" in
+    ''|*[!0-9]*) speed=0 ;;
+  esac
+  kind=Ethernet
+  if [ -d "/sys/class/net/$iface/wireless" ] || [ -e "/sys/class/net/$iface/phy80211" ]; then
+    kind=Wi-Fi
+  fi
+  printf '%s %s %s %s %s\n' "$rx" "$tx" "$speed" "$iface" "$kind"
+}
 read -r _ T1 I1 _ < <(sample 0 0)
+read -r PREV_RX PREV_TX _ _ _ < <(net_now)
+PREV_RX=$(num "$PREV_RX")
+PREV_TX=$(num "$PREV_TX")
 while true; do
   sleep "$INTERVAL"
   read -r CPU T1 I1 L1 L5 L15 MT MU ST SU UP < <(sample "$T1" "$I1")
@@ -151,7 +185,24 @@ while true; do
   else
     DISK_N=$((DISK_N - 1))
   fi
-  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N"
+  read -r NRX NTX NET_MBPS NET_NAME NET_KIND < <(net_now)
+  NRX=$(num "$NRX"); NTX=$(num "$NTX"); NET_MBPS=$(num "$NET_MBPS")
+  NET_MBPS=${NET_MBPS%.*}
+  case "$NET_MBPS" in ''|*[!0-9]*) NET_MBPS=0 ;; esac
+  dr=$((NRX - PREV_RX)); dx=$((NTX - PREV_TX))
+  [ "$dr" -lt 0 ] && dr=0
+  [ "$dx" -lt 0 ] && dx=0
+  NET_RX=$((dr / INTERVAL))
+  NET_TX=$((dx / INTERVAL))
+  PREV_RX=$NRX
+  PREV_TX=$NTX
+  NET_NAME=$(printf '%s' "$NET_NAME" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
+  [ -n "$NET_NAME" ] || NET_NAME=none
+  case "$NET_KIND" in
+    Ethernet|Wi-Fi) ;;
+    *) NET_KIND=Ethernet ;;
+  esac
+  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\""
   if [ "$svc_at" -ge 0 ] && [ $((SECONDS - svc_at)) -ge 60 ]; then
     JSON="$JSON,\"services\":$SVC,\"failed\":$FAIL"
   fi

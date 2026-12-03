@@ -103,6 +103,19 @@ $swapUsed = (int) min($swapTotal, $num($d['swap_used'] ?? 0, 0, 900000000000));
 $diskTotal = (int) $num($d['disk_total'] ?? 0, 0, 900000000000000);
 $diskUsed = (int) min($diskTotal, $num($d['disk_used'] ?? 0, 0, 900000000000000));
 $uptime = (int) $num($d['uptime'] ?? 0, 0, 20 * 365 * 86400);
+$netRx = (int) $num($d['net_rx'] ?? 0, 0, 1000000000000);
+$netTx = (int) $num($d['net_tx'] ?? 0, 0, 1000000000000);
+$netMbps = (int) $num($d['net_mbps'] ?? 0, 0, 1000000);
+$netName = substr((string) preg_replace('/[^A-Za-z0-9_.:-]/', '', (string) ($d['net_name'] ?? '')), 0, 40);
+$netKind = (string) ($d['net_kind'] ?? '');
+if (!in_array($netKind, ['Ethernet', 'Wi-Fi'], true)) {
+    $netKind = '';
+}
+$memPct = $memTotal > 0 ? ($memUsed / $memTotal * 100) : 0;
+$diskPct = $diskTotal > 0 ? ($diskUsed / $diskTotal * 100) : 0;
+$swapPct = $swapTotal > 0 ? ($swapUsed / $swapTotal * 100) : 0;
+$netPct = $netMbps > 0 ? min(100, ($netRx + $netTx) * 8 / ($netMbps * 1000000) * 100) : 0;
+$loadPct = min(100, $load1 / max(1, $cores) * 100);
 
 $unit = static function (string $name): bool {
     return (bool) preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $name);
@@ -116,12 +129,16 @@ $svcN = $hasSvc ? count($services) : (int) $num($d['svc_running'] ?? 0, 0, 400);
 $failN = $hasSvc ? count($failed) : (int) $num($d['svc_failed'] ?? 0, 0, 100);
 try {
 $sid = (int) $sv['id'];
-db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+db()->prepare('INSERT INTO metrics (server_id, ts, cpu, load1, load5, load15, cores, mem_total, mem_used, swap_total, swap_used, disk_total, disk_used, uptime, svc_running, svc_failed, services, failed, net_rx, net_tx, net_mbps, net_name, net_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     ->execute([
         $sid, $now, $cpu, $load1, $load5, $load15, $cores,
         $memTotal, $memUsed, $swapTotal, $swapUsed, $diskTotal, $diskUsed,
         $uptime, $svcN, $failN, '[]', '[]',
+        $netRx, $netTx, $netMbps, $netName, $netKind,
     ]);
+$bucket = $now - ($now % 300);
+db()->prepare('INSERT INTO metric_roll (server_id, ts, n, cpu_sum, mem_sum, disk_sum, swap_sum, net_sum, load_sum) VALUES (?,?,1,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE n = n + 1, cpu_sum = cpu_sum + VALUES(cpu_sum), mem_sum = mem_sum + VALUES(mem_sum), disk_sum = disk_sum + VALUES(disk_sum), swap_sum = swap_sum + VALUES(swap_sum), net_sum = net_sum + VALUES(net_sum), load_sum = load_sum + VALUES(load_sum)')
+    ->execute([$sid, $bucket, $cpu, $memPct, $diskPct, $swapPct, $netPct, $loadPct]);
 $live = !empty($d['live']) ? ', interval_sec = 2' : '';
 $sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, power = ?' . $live;
 $args = [$now, $ts, substr((string) ($d['os'] ?? ''), 0, 120), 'on'];
@@ -140,6 +157,7 @@ $args[] = $sid;
 db()->prepare($sql)->execute($args);
 if (random_int(1, 50) === 1) {
     db()->prepare('DELETE FROM metrics WHERE ts < ?')->execute([$now - 7 * 86400]);
+    db()->prepare('DELETE FROM metric_roll WHERE ts < ?')->execute([$now - 186 * 86400]);
 }
 } catch (Throwable $e) {
     out(['error' => 'could not store the report'], 500);

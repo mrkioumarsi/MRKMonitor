@@ -194,7 +194,24 @@ function ensure_schema(): void
         svc_failed INT NOT NULL DEFAULT 0,
         services MEDIUMTEXT,
         failed TEXT,
+        net_rx BIGINT NOT NULL DEFAULT 0,
+        net_tx BIGINT NOT NULL DEFAULT 0,
+        net_mbps INT NOT NULL DEFAULT 0,
+        net_name VARCHAR(40) NOT NULL DEFAULT '',
+        net_kind VARCHAR(16) NOT NULL DEFAULT '',
         KEY server_ts (server_id, ts)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $db->exec("CREATE TABLE IF NOT EXISTS metric_roll (
+        server_id INT NOT NULL,
+        ts INT UNSIGNED NOT NULL,
+        n INT UNSIGNED NOT NULL DEFAULT 0,
+        cpu_sum DOUBLE NOT NULL DEFAULT 0,
+        mem_sum DOUBLE NOT NULL DEFAULT 0,
+        disk_sum DOUBLE NOT NULL DEFAULT 0,
+        swap_sum DOUBLE NOT NULL DEFAULT 0,
+        net_sum DOUBLE NOT NULL DEFAULT 0,
+        load_sum DOUBLE NOT NULL DEFAULT 0,
+        PRIMARY KEY (server_id, ts)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     mrk_add_col('admins', 'totp_secret', "ALTER TABLE admins ADD totp_secret VARCHAR(64) NOT NULL DEFAULT ''");
     mrk_add_col('admins', 'totp_on', 'ALTER TABLE admins ADD totp_on TINYINT(1) NOT NULL DEFAULT 0');
@@ -204,6 +221,11 @@ function ensure_schema(): void
     mrk_add_col('servers', 'sort_order', 'ALTER TABLE servers ADD sort_order INT NOT NULL DEFAULT 0');
     mrk_add_col('servers', 'services', 'ALTER TABLE servers ADD services MEDIUMTEXT NULL');
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
+    mrk_add_col('metrics', 'net_rx', 'ALTER TABLE metrics ADD net_rx BIGINT NOT NULL DEFAULT 0');
+    mrk_add_col('metrics', 'net_tx', 'ALTER TABLE metrics ADD net_tx BIGINT NOT NULL DEFAULT 0');
+    mrk_add_col('metrics', 'net_mbps', 'ALTER TABLE metrics ADD net_mbps INT NOT NULL DEFAULT 0');
+    mrk_add_col('metrics', 'net_name', "ALTER TABLE metrics ADD net_name VARCHAR(40) NOT NULL DEFAULT ''");
+    mrk_add_col('metrics', 'net_kind', "ALTER TABLE metrics ADD net_kind VARCHAR(16) NOT NULL DEFAULT ''");
     mrk_widen_ip();
 }
 
@@ -569,6 +591,8 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
         $m['swap_used'] = 0;
         $m['disk_used'] = 0;
         $m['uptime'] = 0;
+        $m['net_rx'] = 0;
+        $m['net_tx'] = 0;
     }
     if ($m) {
         $out['m'] = [
@@ -585,6 +609,11 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
             'disk_total' => (int) $m['disk_total'],
             'disk_used' => (int) $m['disk_used'],
             'uptime' => (int) $m['uptime'],
+            'net_rx' => (int) ($m['net_rx'] ?? 0),
+            'net_tx' => (int) ($m['net_tx'] ?? 0),
+            'net_mbps' => (int) ($m['net_mbps'] ?? 0),
+            'net_name' => (string) ($m['net_name'] ?? ''),
+            'net_kind' => (string) ($m['net_kind'] ?? ''),
             'svc_running' => (int) $m['svc_running'],
             'svc_failed' => (int) $m['svc_failed'],
         ];

@@ -41,11 +41,11 @@ $cfg = [
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=26">
-<link rel="stylesheet" href="assets/css/admin.css?v=26">
+<link rel="stylesheet" href="assets/css/app.css?v=27">
+<link rel="stylesheet" href="assets/css/admin.css?v=27">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="assets/js/qr.js?v=2" defer></script>
-<script src="assets/js/admin.js?v=26" defer></script>
+<script src="assets/js/admin.js?v=27" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <?php if (!$in): ?>

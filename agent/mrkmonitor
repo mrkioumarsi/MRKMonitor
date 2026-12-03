@@ -36,7 +36,7 @@ command -v systemctl >/dev/null || { echo "systemd is required."; exit 1; }
 command -v curl >/dev/null || { echo "curl is required."; exit 1; }
 
 usage() {
-  echo "Usage: mrkmonitor --status | --update | --reinstall | --uninstall | --stop | --start"
+  echo "Usage: mrkmonitor --status | --update | --uninstall | --stop | --start"
   exit 1
 }
 
@@ -139,20 +139,7 @@ enable_shutdown() {
 
 [ $# -eq 1 ] || usage
 case "$1" in
-  --update)
-    load_conf
-    pull
-    finish_cli
-    write_unit
-    systemctl daemon-reload
-    enable_shutdown
-    if systemctl is-active --quiet mrkmonitor; then
-      systemctl restart mrkmonitor
-    fi
-    echo "Updated from $BASE"
-    show_status
-    ;;
-  --reinstall)
+  --update|--reinstall)
     load_conf
     pull
     finish_cli
@@ -161,7 +148,7 @@ case "$1" in
     systemctl daemon-reload
     enable_shutdown
     systemctl enable --now mrkmonitor
-    echo "Reinstalled from $BASE and started."
+    echo "Updated from $BASE"
     show_status
     ;;
   --status)

@@ -45,10 +45,10 @@ $cfg = [
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=26">
-<link rel="stylesheet" href="assets/css/admin.css?v=26">
+<link rel="stylesheet" href="assets/css/app.css?v=27">
+<link rel="stylesheet" href="assets/css/admin.css?v=27">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="assets/js/admin.js?v=26" defer></script>
+<script src="assets/js/admin.js?v=27" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <div class="shell">
@@ -56,7 +56,6 @@ $cfg = [
     <div class="brand"><img src="<?= e(brand_href('logo')) ?>" alt=""><b><?= e($brand) ?></b></div>
     <nav id="nav" aria-label="Sections">
       <a class="btn" href="./"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></a>
-      <a class="btn on" href="server.php?id=<?= $id ?>"><i class="fa-solid fa-server"></i><span>Server</span></a>
       <a class="btn" href="./?open=settings"><i class="fa-solid fa-gear"></i><span>Settings</span></a>
     </nav>
     <div class="foot">
@@ -65,10 +64,11 @@ $cfg = [
     </div>
   </aside>
   <section class="content">
-    <header class="top"><h1 id="title">Server</h1></header>
+    <header class="top"><h1 id="title">Server</h1><div id="actions"><a class="btn back-desk" href="./"><i class="fa-solid fa-arrow-left"></i> Back</a></div></header>
     <div id="main"></div>
   </section>
   <button class="menu-fab" id="menu" type="button" aria-controls="menu-panel" aria-expanded="false"><span></span><span></span><span></span></button>
+  <a class="back-fab" href="./" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></a>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 </body>

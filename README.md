@@ -22,8 +22,7 @@ The installer creates the tables, writes `inc/config.php`, and deletes itself. `
 On each Linux server, open the server in the panel and run the install command as root. The command includes how often the agent sends logs. The agent needs systemd and curl. After that, these commands on the server talk to the panel and replace the local scripts:
 
 - `sudo mrkmonitor --status` prints whether the service is running and the last report result
-- `sudo mrkmonitor --update` downloads the current agent from the panel and restarts it if it is running
-- `sudo mrkmonitor --reinstall` downloads it again, writes the service, and starts it
+- `sudo mrkmonitor --update` downloads the current agent from the panel, writes the service, and starts it
 - `sudo mrkmonitor --uninstall` removes the agent, the service, and the saved API key
 - `sudo mrkmonitor --stop` and `sudo mrkmonitor --start` stop and start the service
 

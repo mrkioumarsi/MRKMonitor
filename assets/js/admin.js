@@ -87,7 +87,7 @@ $(function () {
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const AV = { online: 'Available', off: 'Offline', stopped: 'Stopped', down: 'Unreachable', pending: 'Waiting' };
   const installCmd = (base, key) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=2" | sudo bash';
-  const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --reinstall\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
+  const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
   function copyText(text) {
     const ok = () => toast('Copied');
     if (navigator.clipboard && window.isSecureContext) {
@@ -141,21 +141,69 @@ $(function () {
   function field(name, label, value) {
     return $('<label class="f">').append($('<span>').text(label), $('<input>').attr({ name: name, value: value || '' }));
   }
-  function spark(canvas, data, key, color) {
+  const SERIES = {
+    cpu: ['CPU', '#6c5ce7'],
+    mem: ['RAM', '#00b4d8'],
+    disk: ['Disk', '#e08a00'],
+    swap: ['Swap', '#a855f7'],
+    net: ['Network', '#1f9d55'],
+    load: ['Load', '#5d5b78']
+  };
+  let histKey = 'all';
+  let histRange = '1d';
+  let histData = [];
+  function smooth(c, pts) {
+    c.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      c.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6, p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y);
+    }
+  }
+  function drawTrend() {
+    const canvas = document.getElementById('trend');
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 320;
+    const h = canvas.clientHeight || 220;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
     const c = canvas.getContext('2d');
-    const w = canvas.width = canvas.clientWidth * 2;
-    const h = canvas.height = 240;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
-    if (!data || data.length < 2) return;
-    c.strokeStyle = color;
-    c.lineWidth = 3;
-    c.beginPath();
-    data.forEach((p, i) => {
-      const x = i / (data.length - 1) * w;
-      const y = h - 8 - (Math.min(p[key] || 0, 100) / 100) * (h - 16);
-      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    const data = histData || [];
+    const keys = histKey === 'all' ? Object.keys(SERIES) : [histKey];
+    if (data.length < 2) return;
+    const pad = { t: 12, r: 8, b: 16, l: 8 };
+    const iw = w - pad.l - pad.r;
+    const ih = h - pad.t - pad.b;
+    const base = pad.t + ih;
+    keys.forEach(key => {
+      const color = SERIES[key][1];
+      const pts = data.map((p, i) => ({
+        x: pad.l + (data.length === 1 ? iw / 2 : i / (data.length - 1) * iw),
+        y: pad.t + ih - (Math.max(0, Math.min(100, +p[key] || 0)) / 100) * ih
+      }));
+      const fade = c.createLinearGradient(0, pad.t, 0, base);
+      fade.addColorStop(0, color + '55');
+      fade.addColorStop(1, color + '00');
+      c.beginPath();
+      smooth(c, pts);
+      c.lineTo(pts[pts.length - 1].x, base);
+      c.lineTo(pts[0].x, base);
+      c.closePath();
+      c.fillStyle = fade;
+      c.fill();
+      c.beginPath();
+      smooth(c, pts);
+      c.strokeStyle = color;
+      c.lineWidth = 2.4;
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.stroke();
     });
-    c.stroke();
   }
   function drawQr(box, text) {
     if (!box || !text || typeof qrcode !== 'function') return;
@@ -201,22 +249,43 @@ $(function () {
     const base = (current && current.base) || '';
     $('#icmd').text(key && base ? installCmd(base, key) : '');
   }
+  function rate(b) {
+    b = +b || 0;
+    const u = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+    let i = 0;
+    while (b >= 1024 && i < 3) { b /= 1024; i++; }
+    return (i ? b.toFixed(1) : Math.round(b)) + ' ' + u[i];
+  }
+  function nicText(m) {
+    const mbps = +m.net_mbps || 0;
+    let sp = 'Link down';
+    if (mbps >= 1000) sp = (mbps % 1000 ? (mbps / 1000).toFixed(1) : String(mbps / 1000)) + ' Gb/s';
+    else if (mbps > 0) sp = mbps + ' Mb/s';
+    return (m.net_kind || 'Network') + ' · ' + sp;
+  }
+  function netPct(m) {
+    const mbps = +m.net_mbps || 0;
+    if (mbps <= 0) return 0;
+    return Math.max(0, Math.min(100, (((+m.net_rx || 0) + (+m.net_tx || 0)) * 8) / (mbps * 1000000) * 100));
+  }
   function liveBody() {
-    return '<div class="grid2">'
-      + '<div class="mini">CPU<b id="m-cpu"></b></div>'
-      + '<div class="mini">Memory<b id="m-mem"></b><span id="m-memq"></span></div>'
-      + '<div class="mini">Swap<b id="m-swap"></b></div>'
-      + '<div class="mini">Disk<b id="m-disk"></b><span id="m-diskq"></span></div>'
-      + '<div class="mini">Load<b id="m-load"></b><span id="m-cores"></span></div>'
-      + '<div class="mini">Uptime<b id="m-up"></b></div></div>'
-      + '<p>CPU</p><canvas class="spark" id="c1"></canvas><p>Memory</p><canvas class="spark" id="c2"></canvas>'
+    return '<div class="sgauges">'
+      + gaugeBox('mem', 'fa-memory', 'RAM')
+      + gaugeBox('cpu', 'fa-microchip', 'CPU')
+      + gaugeBox('disk', 'fa-hard-drive', 'Disk')
+      + gaugeBox('swap', 'fa-right-left', 'Swap')
+      + gaugeBox('net', 'fa-network-wired', 'Network')
+      + gaugeBox('load', 'fa-gauge-high', 'Load')
+      + '</div><p class="host" id="m-up"></p>'
+      + '<div class="chartop"><select id="series"><option value="all">All</option><option value="mem">RAM</option><option value="cpu">CPU</option><option value="disk">Disk</option><option value="swap">Swap</option><option value="net">Network</option><option value="load">Load</option></select><select id="range"><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
+      + '<canvas class="trend" id="trend"></canvas>'
       + '<p>Running services (<span id="m-svc-n">0</span>)</p><div class="svc" id="svc"></div>';
   }
   function paintServer(s) {
     current = s;
     const y = window.scrollY;
     if (!$('#srv').length) {
-      $('#main').html('<article class="glass pad" id="srv"><p><a class="btn" href="./"><i class="fa-solid fa-arrow-left"></i> Dashboard</a></p>'
+      $('#main').html('<article class="glass pad" id="srv">'
         + '<h2><span id="shost"></span> <small id="shealth" style="color:var(--mut)"></small></h2>'
         + '<p class="host" id="shostline"></p><div id="sbody"></div>'
         + '<p>Install command</p><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
@@ -257,19 +326,20 @@ $(function () {
       $('#sbody').attr('data-mode', mode).html(m ? liveBody() : '<p class="wait">Waiting for the first report</p>');
     }
     if (m) {
-      $('#m-cpu').text((+m.cpu).toFixed(1) + '%');
-      $('#m-mem').text(pc(m.mem_used, m.mem_total) + '%');
-      $('#m-memq').text(fb(m.mem_used) + ' / ' + fb(m.mem_total));
-      $('#m-swap').text(pc(m.swap_used, m.swap_total) + '%');
-      $('#m-disk').text(pc(m.disk_used, m.disk_total) + '%');
-      $('#m-diskq').text(fb(m.disk_used) + ' / ' + fb(m.disk_total));
-      $('#m-load').text((+m.load1).toFixed(2) + ' ' + (+m.load5).toFixed(2) + ' ' + (+m.load15).toFixed(2));
-      $('#m-cores').text(m.cores + ' cores');
-      $('#m-up').data({ base: m.uptime, seen: s.last_seen, st: s.status }).text(uptime(m.uptime, s.status === 'online' ? s.last_seen : 0));
+      const cores = Math.max(1, +m.cores || 1);
+      const loadp = Math.max(0, Math.min(100, (+m.load1 || 0) / cores * 100));
+      setGauge($('#sbody [data-k=mem]'), pc(m.mem_used, m.mem_total), fb(m.mem_used) + ' / ' + fb(m.mem_total), pc(m.mem_used, m.mem_total) + '%');
+      setGauge($('#sbody [data-k=cpu]'), m.cpu, cores + ' cores', (+m.cpu).toFixed(1) + '%');
+      setGauge($('#sbody [data-k=disk]'), pc(m.disk_used, m.disk_total), fb(m.disk_used) + ' / ' + fb(m.disk_total), pc(m.disk_used, m.disk_total) + '%');
+      setGauge($('#sbody [data-k=swap]'), pc(m.swap_used, m.swap_total), fb(m.swap_used) + ' / ' + fb(m.swap_total), pc(m.swap_used, m.swap_total) + '%');
+      setGauge($('#sbody [data-k=net]'), netPct(m), rate((+m.net_rx || 0) + (+m.net_tx || 0)), nicText(m), '#1f9d55');
+      setGauge($('#sbody [data-k=load]'), loadp, (+m.load1).toFixed(2), cores + ' cores');
+      $('#m-up').data({ base: m.uptime, seen: s.last_seen, st: s.status }).text('Up ' + uptime(m.uptime, s.status === 'online' ? s.last_seen : 0));
       $('#m-svc-n').text((s.services || []).length);
       $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
-      spark($('#c1')[0], s.history, 'cpu', '#6c5ce7');
-      spark($('#c2')[0], s.history, 'mem', '#00b4d8');
+      $('#series').val(histKey);
+      $('#range').val(histRange);
+      drawTrend();
     }
     window.scrollTo(window.scrollX, y);
   }
@@ -296,8 +366,19 @@ $(function () {
         if (x.status === 404) $('#main').html('<div class="glass pad empty">Server not found.</div>');
       });
     };
+    const loadHist = () => {
+      if ($('#series, #range').is(':focus')) return;
+      api({ action: 'history', id: cfg.id, range: histRange }, { quiet: true }).done(r => {
+        histData = r.points || [];
+        drawTrend();
+      });
+    };
+    $(document).on('change', '#series', function () { histKey = this.value; drawTrend(); });
+    $(document).on('change', '#range', function () { histRange = this.value; loadHist(); });
     load();
+    loadHist();
     setInterval(load, 2000);
+    setInterval(loadHist, 60000);
     $('#out').on('click', () => api({ action: 'logout' }).done(() => { location.href = './'; }));
     return;
   }
@@ -346,9 +427,9 @@ $(function () {
     const c = t < 0.5 ? mix(g, o, t / 0.5) : mix(o, r, (t - 0.5) / 0.5);
     return 'rgb(' + c.join(',') + ')';
   }
-  function setGauge($g, pct, amount, usage) {
+  function setGauge($g, pct, amount, usage, color) {
     const p = Math.max(0, Math.min(100, +pct || 0));
-    const color = heatColor(p);
+    color = color || heatColor(p);
     $g.find('.val').css({ strokeDasharray: arcOf(p), stroke: color });
     $g.find('.amt').text(amount);
     $g.find('small').text(usage).css('color', color);
