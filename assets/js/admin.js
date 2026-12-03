@@ -233,16 +233,18 @@ $(function () {
         x: pad.l + (i / (data.length - 1)) * iw,
         y: pad.t + ih - (Math.max(0, Math.min(100, pointY(p, key, scales))) / 100) * ih
       }));
-      const fade = c.createLinearGradient(0, pad.t, 0, base);
-      fade.addColorStop(0, color + '55');
-      fade.addColorStop(1, color + '00');
-      c.beginPath();
-      smooth(c, pts);
-      c.lineTo(pts[pts.length - 1].x, base);
-      c.lineTo(pts[0].x, base);
-      c.closePath();
-      c.fillStyle = fade;
-      c.fill();
+      if (histKey !== 'all') {
+        const fade = c.createLinearGradient(0, pad.t, 0, base);
+        fade.addColorStop(0, color + '55');
+        fade.addColorStop(1, color + '00');
+        c.beginPath();
+        smooth(c, pts);
+        c.lineTo(pts[pts.length - 1].x, base);
+        c.lineTo(pts[0].x, base);
+        c.closePath();
+        c.fillStyle = fade;
+        c.fill();
+      }
       c.beginPath();
       smooth(c, pts);
       c.strokeStyle = color;

@@ -229,7 +229,7 @@ body.sorting .grip { cursor: grabbing }
 }
 .chartop { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 4px 0 8px }
 .chartop select { width: auto; max-width: 48%; margin: 0 }
-canvas.trend { width: 100%; height: 220px; display: block; margin: 0 0 14px }
+canvas.trend { width: 100%; height: 220px; display: block; margin: 0 0 14px; background: var(--bg1); border: 1px solid var(--bd); border-radius: 14px }
 .back-desk {
     border: 2px solid transparent;
     color: var(--tx);
