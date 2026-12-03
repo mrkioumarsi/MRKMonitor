@@ -150,7 +150,7 @@ $(function () {
   };
   const NIC_COLORS = ['#1f9d55', '#14964c', '#3ecf7a', '#0f7a40', '#67d99a', '#0b5e32', '#8ee4b3', '#127a45'];
   let histKey = 'all';
-  let histRange = '1d';
+  let histRange = 'live';
   let histData = [];
   let nicNames = [];
   let nicPick = '';
@@ -371,7 +371,7 @@ $(function () {
     $g.find('small').html('<i class="fa-solid ' + (up ? 'fa-caret-up' : 'fa-caret-down') + '"></i>' + (up ? 'Link up' : 'Link down')).css('color', up ? '#1f9d55' : 'var(--mut)');
   }
   function liveBody() {
-    return '<div class="chartop"><select id="series"></select><select id="range"><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
+    return '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
       + '<canvas class="trend" id="trend"></canvas>'
       + '<div class="sgauges">'
       + gaugeBox('mem', 'fa-memory', 'RAM')
@@ -488,7 +488,8 @@ $(function () {
     load();
     loadHist();
     setInterval(load, 2000);
-    setInterval(loadHist, 60000);
+    setInterval(() => { if (histRange === 'live') loadHist(); }, 2000);
+    setInterval(() => { if (histRange !== 'live') loadHist(); }, 60000);
     $('#out').on('click', () => api({ action: 'logout' }).done(() => { location.href = './'; }));
     return;
   }

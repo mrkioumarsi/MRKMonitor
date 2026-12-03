@@ -145,16 +145,17 @@ if ($a === 'history') {
     $id = (int) ($_POST['id'] ?? 0);
     $range = (string) ($_POST['range'] ?? '1d');
     $map = [
+        '1h' => [3600, 60],
         '1d' => [86400, 300],
         '1w' => [604800, 1800],
         '1m' => [2592000, 7200],
         '6m' => [15552000, 43200],
     ];
-    if (!isset($map[$range])) {
-        $range = '1d';
+    if ($range !== 'live' && !isset($map[$range])) {
+        $range = 'live';
     }
-    [$span, $step] = $map[$range];
-    $step = max(60, (int) $step);
+    $span = $range === 'live' ? 600 : $map[$range][0];
+    $step = $range === 'live' ? 1 : max(60, (int) $map[$range][1]);
     $st = $db->prepare('SELECT * FROM servers WHERE id = ?');
     $st->execute([$id]);
     $sv = $st->fetch();
@@ -164,6 +165,44 @@ if ($a === 'history') {
     $pub = server_public($sv, latest_metric($id));
     $from = time() - $span;
     $by = [];
+    if ($range === 'live') {
+        try {
+            $q = $db->prepare('SELECT ts, cpu, mem_used, mem_total, disk_used, disk_total, swap_used, swap_total, load1, cores, net_rx, net_tx, net_mbps, net_name, nics FROM metrics WHERE server_id = ? AND ts >= ? ORDER BY ts ASC LIMIT 400');
+            $q->execute([$id, $from]);
+            foreach ($q->fetchAll() as $r) {
+                $nics = [];
+                $decoded = json_decode((string) ($r['nics'] ?? ''), true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $nic) {
+                        if (!is_array($nic) || empty($nic['name'])) {
+                            continue;
+                        }
+                        $bps = (int) ($nic['rx'] ?? 0) + (int) ($nic['tx'] ?? 0);
+                        $mbps = (int) ($nic['mbps'] ?? 0);
+                        $u = $mbps > 0 ? min(100, $bps * 8 / ($mbps * 1000000) * 100) : 0;
+                        $nics[(string) $nic['name']] = ['u' => round($u, 1), 'b' => $bps];
+                    }
+                }
+                if (!$nics && !empty($r['net_name']) && (string) $r['net_name'] !== 'none') {
+                    $bps = (int) $r['net_rx'] + (int) $r['net_tx'];
+                    $mbps = (int) $r['net_mbps'];
+                    $u = $mbps > 0 ? min(100, $bps * 8 / ($mbps * 1000000) * 100) : 0;
+                    $nics[(string) $r['net_name']] = ['u' => round($u, 1), 'b' => $bps];
+                }
+                $cores = max(1, (int) $r['cores']);
+                $by[(int) $r['ts']] = [
+                    'cpu' => round((float) $r['cpu'], 1),
+                    'mem' => (float) $r['mem_total'] > 0 ? round((float) $r['mem_used'] / (float) $r['mem_total'] * 100, 1) : 0,
+                    'disk' => (float) $r['disk_total'] > 0 ? round((float) $r['disk_used'] / (float) $r['disk_total'] * 100, 1) : 0,
+                    'swap' => (float) $r['swap_total'] > 0 ? round((float) $r['swap_used'] / (float) $r['swap_total'] * 100, 1) : 0,
+                    'load' => round(min(100, (float) $r['load1'] / $cores * 100), 1),
+                    'nics' => $nics,
+                ];
+            }
+        } catch (Throwable $e) {
+            $by = [];
+        }
+    } else {
     try {
     $take = static function (array $rows) use (&$by): void {
         foreach ($rows as $p) {
@@ -217,6 +256,7 @@ if ($a === 'history') {
     }
     } catch (Throwable $e) {
         $by = [];
+    }
     }
     ksort($by);
     $dead = ($pub['status'] ?? '') === 'off' || ($pub['status'] ?? '') === 'stopped';
