@@ -241,6 +241,7 @@ $(function () {
       c.fillText(String(pct), 6, y);
     });
     c.restore();
+    paintTicks(data);
     if (data.length < 2) return;
     keys.forEach(item => {
       const key = item[0];
@@ -270,6 +271,36 @@ $(function () {
       c.lineCap = 'round';
       c.stroke();
     });
+  }
+  function tickText(ts) {
+    const opt = (histRange === '1m' || histRange === '6m')
+      ? { day: 'numeric', month: 'short' }
+      : (histRange === '1d' || histRange === '1w')
+        ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+        : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+    const base = cfg.tz ? { timeZone: cfg.tz } : {};
+    try {
+      return new Intl.DateTimeFormat('en-GB', Object.assign(base, opt)).format(new Date(ts * 1000));
+    } catch (e) {
+      return new Intl.DateTimeFormat('en-GB', opt).format(new Date(ts * 1000));
+    }
+  }
+  function paintTicks(data) {
+    const box = document.getElementById('ticks');
+    if (!box) return;
+    const times = (data || []).map(p => +p.t || 0).filter(Boolean);
+    if (!times.length) {
+      box.textContent = '';
+      return;
+    }
+    const n = Math.min(5, times.length);
+    box.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const idx = n === 1 ? 0 : Math.round(i * (times.length - 1) / (n - 1));
+      const span = document.createElement('span');
+      span.textContent = tickText(times[idx]);
+      box.appendChild(span);
+    }
   }
   function fillSeries() {
     const sel = document.getElementById('series');
@@ -379,12 +410,24 @@ $(function () {
     const tx = nic ? (+nic.tx || 0) : 0;
     const at = Math.max(0, names.indexOf(nicPick));
     $g.find('.mid i').css('color', NIC_COLORS[at % NIC_COLORS.length]);
-    setGauge($g, netPct(nic), rate(rx + tx), '', '#1f9d55');
-    const caret = names.length > 1 ? '<button class="caret" id="nic-next" type="button" aria-label="Next adapter"></button>' : '';
-    $g.find('small').html('<span class="nicrow"><span class="niclab">' + esc(nic ? nic.name : 'Network') + '</span>' + caret + '</span>').css('color', 'var(--tx)');
+    setGauge($g, netPct(nic), rate(rx + tx), null, '#1f9d55');
+    const sig = names.join('|');
+    const $small = $g.find('small');
+    if ($small.attr('data-sig') !== sig) {
+      let pick = '';
+      if (names.length > 1) {
+        pick = '<button class="nicbtn" type="button" aria-label="Choose adapter"><i></i></button><ul class="nicmenu" hidden>'
+          + names.map(n => '<li><button type="button" data-nic="' + esc(n) + '">' + esc(n) + '</button></li>').join('')
+          + '</ul>';
+      }
+      $small.attr('data-sig', sig).html('<span class="nicrow"><span class="niclab"></span>' + pick + '</span>');
+    }
+    $small.css('color', 'var(--tx)');
+    $small.find('.niclab').text(nic ? nic.name : '');
+    $small.find('.nicmenu button').removeClass('on').filter(function () { return $(this).attr('data-nic') === nicPick; }).addClass('on');
   }
   function liveBody() {
-    return '<canvas class="trend" id="trend"></canvas>'
+    return '<div class="trendbox"><canvas class="trend" id="trend"></canvas><div class="ticks" id="ticks"></div></div>'
       + '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
       + '<div class="sgauges">'
       + gaugeBox('mem', 'fa-memory', 'RAM')
@@ -491,14 +534,22 @@ $(function () {
         drawTrend();
       });
     };
-    $(document).on('click', '#nic-next', function (e) {
+    $(document).on('click', '.nicbtn', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      if (nicNames.length < 2) return;
-      const i = Math.max(0, nicNames.indexOf(nicPick));
-      nicPick = nicNames[(i + 1) % nicNames.length];
+      const $menu = $(this).siblings('.nicmenu');
+      const open = $menu.prop('hidden');
+      $('.nicmenu').prop('hidden', true);
+      $menu.prop('hidden', !open);
+    });
+    $(document).on('click', '.nicmenu', function (e) { e.stopPropagation(); });
+    $(document).on('click', '.nicmenu button', function (e) {
+      e.preventDefault();
+      nicPick = $(this).attr('data-nic') || nicPick;
+      $(this).closest('.nicmenu').prop('hidden', true);
       if (current && current.m) paintNet(current.m);
     });
+    $(document).on('click', () => { $('.nicmenu').prop('hidden', true); });
     $(document).on('change', '#series', function () { histKey = this.value; drawTrend(); });
     window.addEventListener('resize', () => drawTrend());
     $(document).on('change', '#range', function () { histRange = this.value; loadHist(true); });
@@ -562,7 +613,7 @@ $(function () {
     color = color || heatColor(p);
     $g.find('.val').css({ strokeDasharray: arcOf(p), stroke: color });
     $g.find('.amt').text(amount);
-    $g.find('small').text(usage).css('color', color);
+    if (usage != null) $g.find('small').text(usage).css('color', color);
   }
   function metaLine(s) {
     const bits = [];

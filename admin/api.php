@@ -197,6 +197,7 @@ if ($a === 'history') {
                     'swap' => (float) $r['swap_total'] > 0 ? round((float) $r['swap_used'] / (float) $r['swap_total'] * 100, 1) : 0,
                     'load' => round(min(100, (float) $r['load1'] / $cores * 100), 1),
                     'nics' => $nics,
+                    't' => (int) $r['ts'],
                 ];
             }
         } catch (Throwable $e) {
@@ -238,6 +239,7 @@ if ($a === 'history') {
                     'swap' => round($a['swap'] / $n, 1),
                     'load' => round($a['load'] / $n, 1),
                     'nics' => $nics,
+                    't' => (int) $b * $step,
                 ];
             }
         };
@@ -319,12 +321,14 @@ if ($a === 'history') {
     $dead = ($pub['status'] ?? '') === 'off' || ($pub['status'] ?? '') === 'stopped';
     $outp = [];
     foreach ($by as $p) {
+        $t = (int) ($p['t'] ?? 0);
         if ($dead) {
-            $p = ['cpu' => 0, 'mem' => 0, 'disk' => 0, 'swap' => 0, 'load' => 0, 'nics' => []];
+            $p = ['cpu' => 0, 'mem' => 0, 'disk' => 0, 'swap' => 0, 'load' => 0, 'nics' => [], 't' => $t];
         } else {
             foreach (['cpu', 'mem', 'disk', 'swap', 'load'] as $k) {
                 $p[$k] = round(max(0, min(100, (float) $p[$k])), 1);
             }
+            $p['t'] = $t;
         }
         $outp[] = $p;
     }
