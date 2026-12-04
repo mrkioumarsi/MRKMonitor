@@ -224,7 +224,7 @@ if ($a === 'history') {
             $acc[$b]['nics'][$name]['u'] += $u * $n;
             $acc[$b]['nics'][$name]['b'] += $bps * $n;
         };
-        $finish = static function () use (&$acc, &$by): void {
+        $finish = static function () use (&$acc, &$by, $step): void {
             foreach ($acc as $b => $a) {
                 $n = max(1, (int) $a['n']);
                 $nics = [];

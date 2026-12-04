@@ -393,13 +393,24 @@ $(function () {
     for (let i = 0; i < rows.length; i++) if (rows[i].name === nicPick) return rows[i];
     return rows[0] || null;
   }
+  const netPeak = {};
   function netPct(m) {
     if (!m) return 0;
+    const name = String(m.name || '_');
     const mbps = +(m.mbps != null ? m.mbps : m.net_mbps) || 0;
     const rx = +(m.rx != null ? m.rx : m.net_rx) || 0;
     const tx = +(m.tx != null ? m.tx : m.net_tx) || 0;
-    if (mbps <= 0) return 0;
-    return Math.max(0, Math.min(100, ((rx + tx) * 8) / (mbps * 1000000) * 100));
+    const bps = Math.max(0, rx + tx);
+    const prev = netPeak[name] || 0;
+    const peak = Math.max(bps, prev * 0.9);
+    netPeak[name] = peak;
+    if (mbps > 0 && bps > 0) {
+      const cap = mbps * 1000000 / 8;
+      const link = Math.log10(1 + bps) / Math.log10(1 + cap) * 100;
+      if (link >= 4) return Math.max(0, Math.min(100, link));
+    }
+    if (bps < 1 || peak < 1) return 0;
+    return Math.max(8, Math.min(100, bps / peak * 100));
   }
   function paintNet(m) {
     const $g = $('#sbody [data-k=net]');
