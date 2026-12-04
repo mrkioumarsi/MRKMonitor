@@ -217,15 +217,31 @@ $(function () {
     c.clearRect(0, 0, w, h);
     let data = histData || [];
     if (data.length === 1) data = [data[0], data[0]];
-    if (data.length < 2) return;
     const spec = seriesSpec();
     const keys = histKey === 'all' ? spec : spec.filter(s => s[0] === histKey);
     const scales = {};
     nicNames.forEach(name => { scales[name] = nicScale(data, name); });
-    const pad = { t: 12, r: 8, b: 16, l: 8 };
+    const pad = { t: 16, r: 10, b: 16, l: 28 };
     const iw = w - pad.l - pad.r;
     const ih = h - pad.t - pad.b;
     const base = pad.t + ih;
+    c.save();
+    c.strokeStyle = 'rgba(127,127,140,.38)';
+    c.fillStyle = 'rgba(127,127,140,.9)';
+    c.lineWidth = 1;
+    c.font = '10px sans-serif';
+    c.textAlign = 'right';
+    c.textBaseline = 'middle';
+    [100, 75, 50, 25, 0].forEach(pct => {
+      const y = pad.t + ih - (pct / 100) * ih;
+      c.beginPath();
+      c.moveTo(pad.l, y);
+      c.lineTo(w - pad.r, y);
+      c.stroke();
+      c.fillText(String(pct), pad.l - 4, y);
+    });
+    c.restore();
+    if (data.length < 2) return;
     keys.forEach(item => {
       const key = item[0];
       const color = item[1];
@@ -345,11 +361,6 @@ $(function () {
     for (let i = 0; i < rows.length; i++) if (rows[i].name === nicPick) return rows[i];
     return rows[0] || null;
   }
-  function linkUp(n) {
-    if (!n || !n.name || n.name === 'none') return false;
-    if (n.up === 0 || n.up === '0' || n.up === false) return false;
-    return true;
-  }
   function netPct(m) {
     if (!m) return 0;
     const mbps = +(m.mbps != null ? m.mbps : m.net_mbps) || 0;
@@ -363,14 +374,13 @@ $(function () {
     if (!$g.length || !m) return;
     const names = useNics(m);
     const nic = pickedNic(m);
-    $g.find('.niclab').text(nic ? nic.name : 'Network');
-    if (names.length > 1) $g.find('.caret').removeAttr('hidden');
-    else $g.find('.caret').attr('hidden', 'hidden');
     const rx = nic ? (+nic.rx || 0) : 0;
     const tx = nic ? (+nic.tx || 0) : 0;
-    const up = linkUp(nic);
+    const at = Math.max(0, names.indexOf(nicPick));
+    $g.find('.mid i').css('color', NIC_COLORS[at % NIC_COLORS.length]);
     setGauge($g, netPct(nic), rate(rx + tx), '', '#1f9d55');
-    $g.find('small').html('<i class="fa-solid ' + (up ? 'fa-caret-up' : 'fa-caret-down') + '"></i>' + (up ? 'Link up' : 'Link down')).css('color', up ? '#1f9d55' : 'var(--mut)');
+    const caret = names.length > 1 ? '<button class="caret" id="nic-next" type="button" aria-label="Next adapter"></button>' : '';
+    $g.find('small').html('<span class="nicrow"><span class="niclab">' + esc(nic ? nic.name : 'Network') + '</span>' + caret + '</span>').css('color', 'var(--tx)');
   }
   function liveBody() {
     return '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
@@ -469,9 +479,13 @@ $(function () {
         if (x.status === 404) $('#main').html('<div class="glass pad empty">Server not found.</div>');
       });
     };
-    const loadHist = () => {
-      if ($('#series, #range').is(':focus')) return;
-      api({ action: 'history', id: cfg.id, range: histRange }, { quiet: true }).done(r => {
+    let histReq = 0;
+    const loadHist = (force) => {
+      if (!force && $('#series, #range').is(':focus')) return;
+      const req = ++histReq;
+      const range = histRange;
+      api({ action: 'history', id: cfg.id, range: range }, { quiet: true }).done(r => {
+        if (req !== histReq || range !== histRange) return;
         histData = r.points || [];
         drawTrend();
       });
@@ -486,7 +500,7 @@ $(function () {
     });
     $(document).on('change', '#series', function () { histKey = this.value; drawTrend(); });
     window.addEventListener('resize', () => drawTrend());
-    $(document).on('change', '#range', function () { histRange = this.value; loadHist(); });
+    $(document).on('change', '#range', function () { histRange = this.value; loadHist(true); });
     load();
     loadHist();
     setInterval(load, 2000);
@@ -531,10 +545,9 @@ $(function () {
     return n + u[i];
   }
   function gaugeBox(key, icon, label) {
-    const name = key === 'net'
-      ? '<span class="nicrow"><span class="niclab">' + label + '</span><button class="caret" id="nic-next" type="button" hidden aria-label="Next adapter"></button></span>'
-      : '<span>' + label + '</span>';
-    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '"></i>' + name + '</div><em class="amt">—</em><small>—</small></div>';
+    const col = key === 'net' ? '#1f9d55' : (SERIES[key] ? SERIES[key][1] : 'var(--ac)');
+    const name = key === 'net' ? '' : '<span>' + label + '</span>';
+    return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '" style="color:' + col + '"></i>' + name + '</div><em class="amt">—</em><small>—</small></div>';
   }
   function heatColor(p) {
     const g = [31, 157, 85], o = [224, 138, 0], r = [226, 59, 50];
