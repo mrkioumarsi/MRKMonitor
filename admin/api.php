@@ -203,60 +203,117 @@ if ($a === 'history') {
             $by = [];
         }
     } else {
-    try {
-    $take = static function (array $rows) use (&$by): void {
-        foreach ($rows as $p) {
-            $b = (int) $p['b'];
-            $by[$b] = [
-                'cpu' => round((float) $p['cpu'], 1),
-                'mem' => round((float) $p['mem'], 1),
-                'disk' => round((float) $p['disk'], 1),
-                'swap' => round((float) $p['swap'], 1),
-                'load' => round((float) $p['load'], 1),
-                'nics' => [],
-            ];
-        }
-    };
-    if ($range === '1m' || $range === '6m') {
-        $q = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, SUM(cpu_sum) / SUM(n) AS cpu, SUM(mem_sum) / SUM(n) AS mem, SUM(disk_sum) / SUM(n) AS disk, SUM(swap_sum) / SUM(n) AS swap, SUM(load_sum) / SUM(n) AS load FROM metric_roll WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . ') ORDER BY b');
-        $take($q->fetchAll());
-    }
-    if (!$by) {
-        $q = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, AVG(cpu) AS cpu, AVG(CASE WHEN mem_total > 0 THEN mem_used / mem_total * 100 ELSE 0 END) AS mem, AVG(CASE WHEN disk_total > 0 THEN disk_used / disk_total * 100 ELSE 0 END) AS disk, AVG(CASE WHEN swap_total > 0 THEN swap_used / swap_total * 100 ELSE 0 END) AS swap, AVG(LEAST(100, load1 / GREATEST(cores, 1) * 100)) AS load FROM metrics WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . ') ORDER BY b');
-        $take($q->fetchAll());
-    }
-    try {
-        $nq = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, name, SUM(util_sum) / SUM(n) AS u, SUM(bps_sum) / SUM(n) AS bps FROM metric_nic WHERE server_id = ' . $id . ' AND ts >= ' . $from . ' GROUP BY FLOOR(ts / ' . $step . '), name ORDER BY b');
-        foreach ($nq->fetchAll() as $r) {
-            $b = (int) $r['b'];
-            if (!isset($by[$b])) {
-                $by[$b] = ['cpu' => 0, 'mem' => 0, 'disk' => 0, 'swap' => 0, 'load' => 0, 'nics' => []];
+        $acc = [];
+        $blank = static function () use (&$acc): void {
+            $acc = [];
+        };
+        $slot = static function (int $b) use (&$acc): void {
+            if (!isset($acc[$b])) {
+                $acc[$b] = ['n' => 0, 'cpu' => 0.0, 'mem' => 0.0, 'disk' => 0.0, 'swap' => 0.0, 'load' => 0.0, 'nics' => []];
             }
-            $name = (string) $r['name'];
-            if ($name === '') {
-                continue;
+        };
+        $nicAdd = static function (int $b, string $name, float $u, float $bps, int $n) use (&$acc): void {
+            if ($name === '' || $name === 'none' || $n < 1 || !isset($acc[$b])) {
+                return;
             }
-            $by[$b]['nics'][$name] = ['u' => round((float) $r['u'], 1), 'b' => round((float) $r['bps'], 1)];
-        }
-    } catch (Throwable $e) {
-    }
-    if ($by && !array_filter($by, static fn ($p) => $p['nics'])) {
-        try {
-            $fq = $db->query('SELECT FLOOR(ts / ' . $step . ') AS b, MAX(net_name) AS name, AVG(net_rx + net_tx) AS bps, AVG(CASE WHEN net_mbps > 0 THEN LEAST(100, (net_rx + net_tx) * 8 / (net_mbps * 1000000) * 100) ELSE 0 END) AS u FROM metrics WHERE server_id = ' . $id . ' AND ts >= ' . $from . " AND net_name <> '' GROUP BY FLOOR(ts / " . $step . ')');
-            foreach ($fq->fetchAll() as $r) {
-                $b = (int) $r['b'];
-                $name = (string) $r['name'];
-                if ($name === '' || $name === 'none' || !isset($by[$b])) {
-                    continue;
+            if (!isset($acc[$b]['nics'][$name])) {
+                $acc[$b]['nics'][$name] = ['n' => 0, 'u' => 0.0, 'b' => 0.0];
+            }
+            $acc[$b]['nics'][$name]['n'] += $n;
+            $acc[$b]['nics'][$name]['u'] += $u * $n;
+            $acc[$b]['nics'][$name]['b'] += $bps * $n;
+        };
+        $finish = static function () use (&$acc, &$by): void {
+            foreach ($acc as $b => $a) {
+                $n = max(1, (int) $a['n']);
+                $nics = [];
+                foreach ($a['nics'] as $name => $nic) {
+                    $nn = max(1, (int) $nic['n']);
+                    $nics[$name] = ['u' => round($nic['u'] / $nn, 1), 'b' => round($nic['b'] / $nn, 1)];
                 }
-                $by[$b]['nics'][$name] = ['u' => round((float) $r['u'], 1), 'b' => round((float) $r['bps'], 1)];
+                $by[$b] = [
+                    'cpu' => round($a['cpu'] / $n, 1),
+                    'mem' => round($a['mem'] / $n, 1),
+                    'disk' => round($a['disk'] / $n, 1),
+                    'swap' => round($a['swap'] / $n, 1),
+                    'load' => round($a['load'] / $n, 1),
+                    'nics' => $nics,
+                ];
             }
-        } catch (Throwable $e) {
+        };
+        if ($range === '1w' || $range === '1m' || $range === '6m') {
+            try {
+                $q = $db->prepare('SELECT ts, n, cpu_sum, mem_sum, disk_sum, swap_sum, load_sum FROM metric_roll WHERE server_id = ? AND ts >= ? ORDER BY ts ASC');
+                $q->execute([$id, $from]);
+                while ($r = $q->fetch()) {
+                    $b = intdiv((int) $r['ts'], $step);
+                    $slot($b);
+                    $n = max(0, (int) $r['n']);
+                    $acc[$b]['n'] += $n;
+                    $acc[$b]['cpu'] += (float) $r['cpu_sum'];
+                    $acc[$b]['mem'] += (float) $r['mem_sum'];
+                    $acc[$b]['disk'] += (float) $r['disk_sum'];
+                    $acc[$b]['swap'] += (float) $r['swap_sum'];
+                    $acc[$b]['load'] += (float) $r['load_sum'];
+                }
+            } catch (Throwable $e) {
+                $blank();
+            }
+            if ($acc) {
+                try {
+                    $nq = $db->prepare('SELECT ts, name, n, util_sum, bps_sum FROM metric_nic WHERE server_id = ? AND ts >= ? ORDER BY ts ASC');
+                    $nq->execute([$id, $from]);
+                    while ($r = $nq->fetch()) {
+                        $b = intdiv((int) $r['ts'], $step);
+                        $nn = max(1, (int) $r['n']);
+                        $nicAdd($b, (string) $r['name'], ((float) $r['util_sum']) / $nn, ((float) $r['bps_sum']) / $nn, $nn);
+                    }
+                } catch (Throwable $e) {
+                }
+            }
         }
-    }
-    } catch (Throwable $e) {
-        $by = [];
-    }
+        if (!$acc) {
+            try {
+                $q = $db->prepare('SELECT ts, cpu, mem_used, mem_total, disk_used, disk_total, swap_used, swap_total, load1, cores, net_rx, net_tx, net_mbps, net_name, nics FROM metrics WHERE server_id = ? AND ts >= ? ORDER BY ts ASC');
+                $q->execute([$id, $from]);
+                while ($r = $q->fetch()) {
+                    $b = intdiv((int) $r['ts'], $step);
+                    $slot($b);
+                    $cores = max(1, (int) $r['cores']);
+                    $acc[$b]['n']++;
+                    $acc[$b]['cpu'] += (float) $r['cpu'];
+                    $acc[$b]['mem'] += (float) $r['mem_total'] > 0 ? ((float) $r['mem_used'] / (float) $r['mem_total'] * 100) : 0;
+                    $acc[$b]['disk'] += (float) $r['disk_total'] > 0 ? ((float) $r['disk_used'] / (float) $r['disk_total'] * 100) : 0;
+                    $acc[$b]['swap'] += (float) $r['swap_total'] > 0 ? ((float) $r['swap_used'] / (float) $r['swap_total'] * 100) : 0;
+                    $acc[$b]['load'] += min(100, (float) $r['load1'] / $cores * 100);
+                    $parsed = [];
+                    $decoded = json_decode((string) ($r['nics'] ?? ''), true);
+                    if (is_array($decoded)) {
+                        foreach ($decoded as $nic) {
+                            if (!is_array($nic) || empty($nic['name'])) {
+                                continue;
+                            }
+                            $bps = (int) ($nic['rx'] ?? 0) + (int) ($nic['tx'] ?? 0);
+                            $mbps = (int) ($nic['mbps'] ?? 0);
+                            $u = $mbps > 0 ? min(100, $bps * 8 / ($mbps * 1000000) * 100) : 0;
+                            $parsed[(string) $nic['name']] = ['u' => $u, 'b' => $bps];
+                        }
+                    }
+                    if (!$parsed && !empty($r['net_name'])) {
+                        $bps = (int) $r['net_rx'] + (int) $r['net_tx'];
+                        $mbps = (int) $r['net_mbps'];
+                        $u = $mbps > 0 ? min(100, $bps * 8 / ($mbps * 1000000) * 100) : 0;
+                        $parsed[(string) $r['net_name']] = ['u' => $u, 'b' => $bps];
+                    }
+                    foreach ($parsed as $name => $row) {
+                        $nicAdd($b, (string) $name, (float) $row['u'], (float) $row['b'], 1);
+                    }
+                }
+            } catch (Throwable $e) {
+                $blank();
+            }
+        }
+        $finish();
     }
     ksort($by);
     $dead = ($pub['status'] ?? '') === 'off' || ($pub['status'] ?? '') === 'stopped';

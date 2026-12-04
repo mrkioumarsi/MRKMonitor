@@ -221,7 +221,7 @@ $(function () {
     const keys = histKey === 'all' ? spec : spec.filter(s => s[0] === histKey);
     const scales = {};
     nicNames.forEach(name => { scales[name] = nicScale(data, name); });
-    const pad = { t: 16, r: 10, b: 16, l: 28 };
+    const pad = { t: 10, r: 0, b: 10, l: 0 };
     const iw = w - pad.l - pad.r;
     const ih = h - pad.t - pad.b;
     const base = pad.t + ih;
@@ -230,15 +230,15 @@ $(function () {
     c.fillStyle = 'rgba(127,127,140,.9)';
     c.lineWidth = 1;
     c.font = '10px sans-serif';
-    c.textAlign = 'right';
+    c.textAlign = 'left';
     c.textBaseline = 'middle';
     [100, 75, 50, 25, 0].forEach(pct => {
       const y = pad.t + ih - (pct / 100) * ih;
       c.beginPath();
-      c.moveTo(pad.l, y);
-      c.lineTo(w - pad.r, y);
+      c.moveTo(0, y);
+      c.lineTo(w, y);
       c.stroke();
-      c.fillText(String(pct), pad.l - 4, y);
+      c.fillText(String(pct), 6, y);
     });
     c.restore();
     if (data.length < 2) return;
@@ -251,7 +251,8 @@ $(function () {
       }));
       if (histKey !== 'all') {
         const fade = c.createLinearGradient(0, pad.t, 0, base);
-        fade.addColorStop(0, color + '55');
+        fade.addColorStop(0, color + 'f2');
+        fade.addColorStop(0.42, color + 'a8');
         fade.addColorStop(1, color + '00');
         c.beginPath();
         smooth(c, pts);
@@ -429,8 +430,8 @@ $(function () {
     }
     const m = s.m;
     $('#title').text(s.host || s.name);
-    $('#sos').text(s.os || s.os_family || '');
-    $('#shostline').text(s.ip || '').toggle(!!s.ip);
+    $('#sos').text([s.os || s.os_family || '', s.ip || ''].filter(Boolean).join(' · '));
+    $('#shostline').text('').hide();
     $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
     syncInstall();
