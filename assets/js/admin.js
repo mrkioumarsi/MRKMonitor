@@ -384,8 +384,8 @@ $(function () {
     $g.find('small').html('<span class="nicrow"><span class="niclab">' + esc(nic ? nic.name : 'Network') + '</span>' + caret + '</span>').css('color', 'var(--tx)');
   }
   function liveBody() {
-    return '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
-      + '<canvas class="trend" id="trend"></canvas>'
+    return '<canvas class="trend" id="trend"></canvas>'
+      + '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
       + '<div class="sgauges">'
       + gaugeBox('mem', 'fa-memory', 'RAM')
       + gaugeBox('cpu', 'fa-microchip', 'CPU')
@@ -547,7 +547,7 @@ $(function () {
   }
   function gaugeBox(key, icon, label) {
     const col = key === 'net' ? '#1f9d55' : (SERIES[key] ? SERIES[key][1] : 'var(--ac)');
-    const name = key === 'net' ? '' : '<span>' + label + '</span>';
+    const name = '<span>' + label + '</span>';
     return '<div class="gauge" data-k="' + key + '"><svg viewBox="0 4 100 80" aria-hidden="true"><circle class="track" cx="50" cy="50" r="40"></circle><circle class="val" cx="50" cy="50" r="40" style="stroke-dasharray:0 251.33"></circle></svg><div class="mid"><i class="fa-solid ' + icon + '" style="color:' + col + '"></i>' + name + '</div><em class="amt">—</em><small>—</small></div>';
   }
   function heatColor(p) {
