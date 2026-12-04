@@ -240,9 +240,11 @@ body.sorting .grip { cursor: grabbing }
 }
 .chartop { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 14px }
 .chartop select { width: auto; max-width: 48%; margin: 0 }
-#srv.pad { padding-top: 2px }
-#srv .trendbox { width: auto; margin: 0 -18px 8px }
-canvas.trend { width: 100%; height: 220px; display: block; margin: 0; background: var(--bg1); border: 1px solid var(--bd); border-radius: 19px 19px 14px 14px }
+#srv.pad { padding: 1px 1px 20px }
+#srv #sbody > :not(.trendbox),
+#srv > :not(#sbody) { margin-inline: 19px }
+#srv .trendbox { width: auto; margin: 0 0 8px }
+canvas.trend { width: 100%; height: 220px; display: block; margin: 0; background: var(--bg1); border: 1px solid var(--bd); border-radius: 20px 20px 14px 14px }
 html[data-theme=dark] canvas.trend { border: 0 }
 .ticks { display: flex; justify-content: space-between; gap: 6px; margin: 3px 2px 0; color: var(--mut); font-size: 9px; font-weight: 600; line-height: 1; letter-spacing: .01em }
 .ticks span { white-space: nowrap }
