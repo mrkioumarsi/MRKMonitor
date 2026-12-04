@@ -520,4 +520,5 @@ html[data-theme=dark] .add-sheet button.btn.add-save {
     html, body, .shell, .content, .cards, .srv { max-width: 100% }
     html, body { overflow-x: hidden }
     .srv .hit { padding: 12px }
+    #srv #sbody > .sgauges { margin-inline: 4px; column-gap: 12px; row-gap: 16px }
 }
