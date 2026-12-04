@@ -46,10 +46,10 @@ $cfg = [
 <script src="assets/js/boot.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-<link rel="stylesheet" href="assets/css/app.css?v=35">
-<link rel="stylesheet" href="assets/css/admin.css?v=35">
+<link rel="stylesheet" href="assets/css/app.css?v=36">
+<link rel="stylesheet" href="assets/css/admin.css?v=36">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="assets/js/admin.js?v=35" defer></script>
+<script src="assets/js/admin.js?v=36" defer></script>
 </head>
 <body data-cfg="<?= e(json_encode($cfg, JSON_UNESCAPED_UNICODE)) ?>">
 <div class="shell">

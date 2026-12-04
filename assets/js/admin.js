@@ -273,17 +273,21 @@ $(function () {
     });
   }
   function tickText(ts) {
-    const opt = (histRange === '1m' || histRange === '6m')
-      ? { day: 'numeric', month: 'short' }
-      : (histRange === '1d' || histRange === '1w')
-        ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-        : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
-    const base = cfg.tz ? { timeZone: cfg.tz } : {};
+    const opt = { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: '2-digit', hourCycle: 'h23' };
+    if (cfg.tz) opt.timeZone = cfg.tz;
+    let parts;
     try {
-      return new Intl.DateTimeFormat('en-GB', Object.assign(base, opt)).format(new Date(ts * 1000));
+      parts = new Intl.DateTimeFormat('en-GB', opt).formatToParts(new Date(ts * 1000));
     } catch (e) {
-      return new Intl.DateTimeFormat('en-GB', opt).format(new Date(ts * 1000));
+      delete opt.timeZone;
+      parts = new Intl.DateTimeFormat('en-GB', opt).formatToParts(new Date(ts * 1000));
     }
+    const g = {};
+    parts.forEach(p => { g[p.type] = p.value; });
+    const hm = (g.hour || '00') + ':' + (g.minute || '00');
+    if (histRange === 'live' || histRange === '1h' || histRange === '1d') return hm;
+    if (histRange === '6m') return (g.month || '') + '/' + (g.year || '');
+    return (g.day || '') + '/' + (g.month || '');
   }
   function paintTicks(data) {
     const box = document.getElementById('ticks');
@@ -293,7 +297,7 @@ $(function () {
       box.textContent = '';
       return;
     }
-    const n = Math.min(5, times.length);
+    const n = Math.min(histRange === 'live' ? 5 : 3, times.length);
     box.innerHTML = '';
     for (let i = 0; i < n; i++) {
       const idx = n === 1 ? 0 : Math.round(i * (times.length - 1) / (n - 1));
@@ -393,24 +397,14 @@ $(function () {
     for (let i = 0; i < rows.length; i++) if (rows[i].name === nicPick) return rows[i];
     return rows[0] || null;
   }
-  const netPeak = {};
   function netPct(m) {
     if (!m) return 0;
-    const name = String(m.name || '_');
-    const mbps = +(m.mbps != null ? m.mbps : m.net_mbps) || 0;
+    let mbps = +(m.mbps != null ? m.mbps : m.net_mbps) || 0;
+    if (mbps <= 0) mbps = 1000;
     const rx = +(m.rx != null ? m.rx : m.net_rx) || 0;
     const tx = +(m.tx != null ? m.tx : m.net_tx) || 0;
     const bps = Math.max(0, rx + tx);
-    const prev = netPeak[name] || 0;
-    const peak = Math.max(bps, prev * 0.9);
-    netPeak[name] = peak;
-    if (mbps > 0 && bps > 0) {
-      const cap = mbps * 1000000 / 8;
-      const link = Math.log10(1 + bps) / Math.log10(1 + cap) * 100;
-      if (link >= 4) return Math.max(0, Math.min(100, link));
-    }
-    if (bps < 1 || peak < 1) return 0;
-    return Math.max(8, Math.min(100, bps / peak * 100));
+    return Math.max(0, Math.min(100, bps * 8 / (mbps * 1000000) * 100));
   }
   function paintNet(m) {
     const $g = $('#sbody [data-k=net]');
