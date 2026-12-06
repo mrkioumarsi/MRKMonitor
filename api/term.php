@@ -113,6 +113,8 @@ $pack = term_state_mutate($id, function (array $state) use ($d, $nonce, $now): a
         'iid' => $iid,
         'user' => (string) ($state['user'] ?? ''),
         'pw' => (string) ($state['pw'] ?? ''),
+        'host' => (string) ($state['host'] ?? ''),
+        'port' => (int) ($state['port'] ?? 22),
     ]];
 });
 if (!empty($pack['missing'])) {
@@ -132,8 +134,10 @@ $reply = [
 if (($pack['in'] ?? '') !== '') {
     $reply['in'] = $pack['in'];
 }
-if (($pack['user'] ?? '') !== '' && ($pack['pw'] ?? '') !== '') {
+if (($pack['user'] ?? '') !== '' && ($pack['pw'] ?? '') !== '' && ($pack['host'] ?? '') !== '') {
     $reply['user'] = $pack['user'];
     $reply['pw'] = $pack['pw'];
+    $reply['host'] = $pack['host'];
+    $reply['port'] = (int) ($pack['port'] ?? 22);
 }
 out($reply);

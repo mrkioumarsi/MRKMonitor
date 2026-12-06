@@ -236,6 +236,7 @@ function ensure_schema(): void
     mrk_add_col('servers', 'agent_ver', "ALTER TABLE servers ADD agent_ver VARCHAR(16) NOT NULL DEFAULT ''");
     mrk_add_col('servers', 'log_state', 'ALTER TABLE servers ADD log_state MEDIUMTEXT NULL');
     mrk_add_col('servers', 'term_state', 'ALTER TABLE servers ADD term_state MEDIUMTEXT NULL');
+    mrk_add_col('servers', 'term_login', 'ALTER TABLE servers ADD term_login TEXT NULL');
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
     mrk_add_col('metrics', 'net_rx', 'ALTER TABLE metrics ADD net_rx BIGINT NOT NULL DEFAULT 0');
     mrk_add_col('metrics', 'net_tx', 'ALTER TABLE metrics ADD net_tx BIGINT NOT NULL DEFAULT 0');

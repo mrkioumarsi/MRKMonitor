@@ -420,6 +420,7 @@ $(function () {
   let termLive = false;
   let termPulling = false;
   let termNote = '';
+  let termFilled = false;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -842,11 +843,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=59';
+      css.href = 'assets/vendor/xterm.css?v=60';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=59').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=59'));
+    return loadScript('assets/vendor/xterm.js?v=60').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=60'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
@@ -874,15 +875,17 @@ $(function () {
   function connectTerm() {
     const user = ($('#term-user').val() || '').trim();
     const pass = $('#term-pass').val() || '';
-    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user) || pass === '') {
-      termStatus('Enter the Linux user and password.');
+    const host = ($('#term-host').val() || '').trim();
+    let port = parseInt($('#term-port').val(), 10);
+    if (!port) port = 22;
+    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user) || pass === '' || !/^[A-Za-z0-9._:-]{1,190}$/.test(host) || port < 1 || port > 65535) {
+      termStatus('Enter the user, password, IP, and port.');
       return;
     }
     const size = termSize();
     termLive = true;
     termStatus('Waiting for the agent…');
-    $('#term-pass').val('');
-    api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows), user: user, pw: bytesB64(pass) }).done(() => {
+    api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows), user: user, pw: bytesB64(pass), host: host, port: String(port) }).done(() => {
       if (termBox) termBox.focus();
     }).fail(xhr => {
       termLive = false;
@@ -904,15 +907,14 @@ $(function () {
     return ensureXterm().then(() => {
       if (!$('#term-screen').length || !window.Terminal || !window.FitAddon) return;
       if (!termBox) {
-        const pane = document.getElementById('pane-term');
-        const look = pane ? getComputedStyle(pane) : null;
+        const dark = document.documentElement.getAttribute('data-theme') !== 'light';
         termBox = new window.Terminal({
           cursorBlink: true,
           fontSize: window.innerWidth < 820 ? 13 : 14,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
           theme: {
-            background: look && look.backgroundColor ? look.backgroundColor : '#16142a',
-            foreground: look && look.color ? look.color : '#f4f2ff',
+            background: dark ? '#16142a' : '#fbfbff',
+            foreground: dark ? '#f2f1ff' : '#1b1a2e',
             cursor: '#6c5ce7',
             selectionBackground: '#6c5ce788'
           },
@@ -936,6 +938,22 @@ $(function () {
     }).catch(() => {
       $('#term-status').text('Could not load the terminal');
     });
+  }
+  function fillTerm(s) {
+    if (termFilled || !$('#term-user').length) return;
+    const t = s.term_login;
+    if (t && typeof t === 'object') {
+      $('#term-user').val(t.user || '');
+      $('#term-host').val(t.host || s.ip || '');
+      $('#term-port').val(t.port || 22);
+      if (t.pw) {
+        try { $('#term-pass').val(new TextDecoder().decode(b64Bytes(t.pw))); } catch (e) {}
+      }
+    } else {
+      if (s.ip) $('#term-host').val(s.ip);
+      if (!$('#term-port').val()) $('#term-port').val('22');
+    }
+    termFilled = true;
   }
   function paintAgent(s) {
     const $v = $('#agent-ver');
@@ -968,7 +986,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2></div><div class="termbar"><input id="term-user" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="off" placeholder="Password"><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2></div><div class="termbar"><input id="term-user" type="text" dir="ltr" autocomplete="username" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><input id="term-host" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" dir="ltr" placeholder="Port" value="22"><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -1068,6 +1086,7 @@ $(function () {
     paintAgent(s);
     paintMon(s);
     paintLog(s);
+    fillTerm(s);
     showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');

@@ -146,6 +146,8 @@ if ($a === 'detail') {
     $termState = json_decode((string) ($sv['term_state'] ?? ''), true);
     $row['term'] = is_array($termState) && is_array($termState['done'] ?? null) ? $termState['done'] : null;
     $row['term_wait'] = is_array($termState) && is_array($termState['job'] ?? null) ? (int) $termState['job']['id'] : 0;
+    $termLogin = json_decode((string) ($sv['term_login'] ?? ''), true);
+    $row['term_login'] = is_array($termLogin) ? $termLogin : null;
     if ($row['status'] === 'off' || $row['status'] === 'stopped') {
         foreach ($points as $i => $p) {
             $points[$i]['cpu'] = 0;
@@ -452,11 +454,20 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
         if ($rows < 2) $rows = 24;
         if ($rows > 80) $rows = 80;
         $user = (string) ($_POST['user'] ?? '');
+        $host = (string) ($_POST['host'] ?? '');
+        $port = (int) ($_POST['port'] ?? 22);
         $pw = base64_decode((string) ($_POST['pw'] ?? ''), true);
-        if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !is_string($pw) || $pw === '' || strlen($pw) > 200) {
-            out(['error' => 'Enter the Linux user and password'], 400);
+        if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !preg_match('/^[A-Za-z0-9._:-]{1,190}$/', $host) || $port < 1 || $port > 65535 || !is_string($pw) || $pw === '' || strlen($pw) > 200) {
+            out(['error' => 'Enter the user, password, IP, and port'], 400);
         }
-        term_state_mutate($id, function (array $state) use ($cols, $rows, $user, $pw): array {
+        $saved = json_encode([
+            'user' => $user,
+            'host' => $host,
+            'port' => $port,
+            'pw' => base64_encode($pw),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $db->prepare('UPDATE servers SET term_login = ? WHERE id = ?')->execute([$saved, $id]);
+        term_state_mutate($id, function (array $state) use ($cols, $rows, $user, $pw, $host, $port): array {
             $state['on'] = 1;
             $state['dead'] = 0;
             $state['beat'] = 0;
@@ -465,6 +476,8 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
             $state['out'] = '';
             $state['inq'] = [];
             $state['user'] = $user;
+            $state['host'] = $host;
+            $state['port'] = $port;
             $state['pw'] = base64_encode($pw);
             return ['state' => $state, 'extra' => []];
         });

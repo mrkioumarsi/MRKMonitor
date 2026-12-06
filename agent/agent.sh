@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.52
+AGENT_VER=1.1.54
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -169,39 +169,29 @@ term_start() {
   cat > "$py" <<'PY'
 import os, sys, pty, select, struct, fcntl, termios, signal, base64
 ctrl_path, out_path = sys.argv[1], sys.argv[2]
+auth_path = "/var/lib/mrkmonitor/term.auth"
+lines = open(auth_path, "r").read().split("\n")
+os.unlink(auth_path)
 pid, fd = pty.fork()
 if pid == 0:
     os.environ["TERM"] = "xterm-256color"
-    os.chdir("/root" if os.path.isdir("/root") else "/")
-    shell = "/bin/bash" if os.path.exists("/bin/bash") else "/usr/bin/bash"
-    auth_path = "/var/lib/mrkmonitor/term.auth"
     try:
-        raw_auth = open(auth_path, "r").read().split("\n", 1)
-        os.unlink(auth_path)
-        import pwd, spwd, ctypes, ctypes.util
-        user = raw_auth[0].strip()
-        password = raw_auth[1] if len(raw_auth) > 1 else ""
-        password = password[:-1] if password.endswith("\n") else password
-        pw = pwd.getpwnam(user)
-        shadow = spwd.getspnam(user).sp_pwdp
-        libname = ctypes.util.find_library("crypt") or "libcrypt.so.1"
-        libc = ctypes.CDLL(libname)
-        libc.crypt.restype = ctypes.c_char_p
-        got = libc.crypt(password.encode(), shadow.encode())
-        if not got or got.decode() != shadow:
-            os.write(1, b"Login incorrect\r\n")
-            os._exit(1)
-        os.environ["HOME"] = pw.pw_dir
-        os.environ["USER"] = pw.pw_name
-        os.environ["LOGNAME"] = pw.pw_name
-        os.environ["SHELL"] = pw.pw_shell or "/bin/bash"
+        user = lines[0].strip()
+        host = lines[2].strip() if len(lines) > 2 else ""
+        port = lines[3].strip() if len(lines) > 3 else "22"
+        ssh = "/usr/bin/ssh" if os.path.exists("/usr/bin/ssh") else "/bin/ssh"
         os.environ["TERM"] = "xterm-256color"
-        os.chdir(pw.pw_dir or "/")
-        os.initgroups(pw.pw_name, pw.pw_gid)
-        os.setgid(pw.pw_gid)
-        os.setuid(pw.pw_uid)
-        shell = pw.pw_shell or "/bin/bash"
-        os.execv(shell, [shell, "-l"])
+        os.execv(ssh, [
+            ssh, "-tt",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "UserKnownHostsFile=/var/lib/mrkmonitor/known_hosts",
+            "-o", "PreferredAuthentications=password,keyboard-interactive",
+            "-o", "PubkeyAuthentication=no",
+            "-o", "NumberOfPasswordPrompts=1",
+            "-o", "ConnectTimeout=12",
+            "-p", port,
+            user + "@" + host,
+        ])
     except SystemExit:
         raise
     except Exception as exc:
@@ -209,6 +199,12 @@ if pid == 0:
         os._exit(1)
 out = open(out_path, "ab", buffering=0)
 ctrl = open(ctrl_path, "r", buffering=1)
+password = b""
+try:
+    password = base64.b64decode(lines[1].strip()) + b"\n"
+except Exception:
+    password = b""
+sent_pw = False
 def resize(cols, rows):
     cols = max(2, min(300, int(cols)))
     rows = max(2, min(80, int(rows)))
@@ -227,6 +223,13 @@ while True:
         if not data:
             break
         out.write(data)
+        if not sent_pw and password:
+            low = data.lower()
+            if b"password:" in low:
+                os.write(fd, password)
+                sent_pw = True
+            elif b"continue connecting" in low or b"yes/no" in low:
+                os.write(fd, b"yes\n")
     if ctrl in ready:
         line = ctrl.readline()
         if line == "":
@@ -301,13 +304,18 @@ term_live() {
     if [ "$user" != "$raw" ] && [ "$pw" != "$raw" ]; then
       user=${user%%\"*}
       pw=${pw%%\"*}
-      pwplain=$(printf '%s' "$pw" | base64 -d 2>/dev/null || true)
-      if [ -n "$user" ] && [ -n "$pwplain" ]; then
+      host=${raw#*\"host\":\"}
+      host=${host%%\"*}
+      port=${raw#*\"port\":}
+      port=${port%%[^0-9]*}
+      if [ -n "$user" ] && [ -n "$pw" ] && [ -n "$host" ] && [ -n "$port" ]; then
         umask 077
         printf '%s\n' "$user" > /var/lib/mrkmonitor/term.auth
-        printf '%s\n' "$pwplain" >> /var/lib/mrkmonitor/term.auth
+        printf '%s\n' "$pw" >> /var/lib/mrkmonitor/term.auth
+        printf '%s\n' "$host" >> /var/lib/mrkmonitor/term.auth
+        printf '%s\n' "$port" >> /var/lib/mrkmonitor/term.auth
         chmod 600 /var/lib/mrkmonitor/term.auth
-        unset pwplain pw
+        unset pw
         break
       fi
     fi
