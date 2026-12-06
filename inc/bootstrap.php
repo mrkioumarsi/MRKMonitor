@@ -530,21 +530,46 @@ function visit_stats(): array
     ];
 }
 
-function metric_health(?array $m): string
+function watch_health(array $s): string
 {
-    if (!$m) {
-        return 'unknown';
+    $watch = json_decode((string) ($s['svc_watch'] ?? ''), true);
+    if (!is_array($watch) || !$watch) {
+        return 'good';
     }
-    $mem = ((float) $m['mem_total']) > 0 ? ((float) $m['mem_used'] / (float) $m['mem_total'] * 100) : 0;
-    $disk = ((float) $m['disk_total']) > 0 ? ((float) $m['disk_used'] / (float) $m['disk_total'] * 100) : 0;
-    $max = max((float) $m['cpu'], $mem, $disk);
-    if ((int) $m['svc_failed'] > 0 || $max >= 90) {
-        return 'critical';
+    $failed = json_decode((string) ($s['failed'] ?? ''), true);
+    $down = [];
+    if (is_array($failed)) {
+        foreach ($failed as $name) {
+            $down[(string) $name] = 1;
+        }
     }
-    if ($max >= 75 || (float) $m['load1'] > max(1, (int) $m['cores']) * 1.5) {
-        return 'warning';
+    $use = json_decode((string) ($s['svc_use'] ?? ''), true);
+    $by = [];
+    if (is_array($use)) {
+        foreach ($use as $row) {
+            if (is_array($row) && isset($row['name'])) {
+                $by[(string) $row['name']] = $row;
+            }
+        }
     }
-    return 'good';
+    $warn = false;
+    foreach ($watch as $name) {
+        $name = (string) $name;
+        if (isset($down[$name])) {
+            return 'critical';
+        }
+        $row = $by[$name] ?? null;
+        $cpu = is_array($row) ? (float) ($row['cpu'] ?? -1) : -1;
+        $mem = is_array($row) ? (float) ($row['mem'] ?? -1) : -1;
+        $peak = max($cpu, $mem);
+        if ($peak >= 90) {
+            return 'critical';
+        }
+        if ($peak >= 75) {
+            $warn = true;
+        }
+    }
+    return $warn ? 'warning' : 'good';
 }
 
 function server_status(array $s): string
@@ -614,7 +639,7 @@ function normalize_nics(mixed $raw): array
 function server_public(array $s, ?array $m, bool $withKey = false): array
 {
     $status = server_status($s);
-    $health = $status === 'online' ? metric_health($m) : ($status === 'pending' ? 'pending' : 'offline');
+    $health = $status === 'online' ? watch_health($s) : ($status === 'pending' ? 'pending' : 'offline');
     $out = [
         'id' => (int) $s['id'],
         'name' => (string) $s['name'],
