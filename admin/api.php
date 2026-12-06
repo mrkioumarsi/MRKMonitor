@@ -332,7 +332,12 @@ if ($a === 'history') {
         }
         $outp[] = $p;
     }
-    out(['points' => $outp]);
+    out([
+        'points' => $outp,
+        'from' => $from,
+        'to' => time(),
+        'gap' => $range === 'live' ? 8 : $step * 2,
+    ]);
 }
 
 if ($a === 'add') {

@@ -628,7 +628,7 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
         $out['key'] = (string) $s['api_key'];
         $out['base'] = site_url();
     }
-    if ($m && ($status === 'off' || $status === 'stopped')) {
+    if ($m && ($status === 'off' || $status === 'stopped' || $status === 'down')) {
         $m['cpu'] = 0;
         $m['load1'] = 0;
         $m['load5'] = 0;
@@ -655,7 +655,7 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
                 'mbps' => $m['net_mbps'] ?? 0,
             ]]);
         }
-        if ($status === 'off' || $status === 'stopped') {
+        if ($status === 'off' || $status === 'stopped' || $status === 'down') {
             foreach ($nics as $i => $nic) {
                 $nics[$i]['rx'] = 0;
                 $nics[$i]['tx'] = 0;

@@ -152,6 +152,9 @@ $(function () {
   let histKey = 'all';
   let histRange = 'live';
   let histData = [];
+  let histFrom = 0;
+  let histTo = 0;
+  let histGap = 0;
   let nicNames = [];
   let nicPick = '';
   let trendWait = false;
@@ -215,8 +218,7 @@ $(function () {
     const c = canvas.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
-    let data = histData || [];
-    if (data.length === 1) data = [data[0], data[0]];
+    const data = histData || [];
     const spec = seriesSpec();
     const keys = histKey === 'all' ? spec : spec.filter(s => s[0] === histKey);
     const scales = {};
@@ -242,34 +244,57 @@ $(function () {
     });
     c.restore();
     paintTicks(data);
-    if (data.length < 2) return;
+    if (!data.length) return;
+    const span = Math.max(1, (histTo || 0) - (histFrom || 0));
+    const xOf = (p, i) => histTo > histFrom
+      ? pad.l + (((+p.t || histFrom) - histFrom) / span) * iw
+      : pad.l + (data.length === 1 ? 0 : i / (data.length - 1)) * iw;
+    const gap = histGap || (histRange === 'live' ? 8 : 1);
     keys.forEach(item => {
       const key = item[0];
       const color = item[1];
-      const pts = data.map((p, i) => ({
-        x: pad.l + (i / (data.length - 1)) * iw,
-        y: pad.t + ih - (Math.max(0, Math.min(100, pointY(p, key, scales))) / 100) * ih
-      }));
-      if (histKey !== 'all') {
-        const fade = c.createLinearGradient(0, pad.t, 0, base);
-        fade.addColorStop(0, color + 'f2');
-        fade.addColorStop(0.42, color + 'a8');
-        fade.addColorStop(1, color + '00');
+      const segs = [];
+      let cur = [];
+      let prev = 0;
+      data.forEach((p, i) => {
+        const t = +p.t || 0;
+        if (prev && t - prev > gap) {
+          if (cur.length) segs.push(cur);
+          cur = [];
+        }
+        prev = t || prev;
+        cur.push({ x: xOf(p, i), y: pad.t + ih - (Math.max(0, Math.min(100, pointY(p, key, scales))) / 100) * ih });
+      });
+      if (cur.length) segs.push(cur);
+      segs.forEach(pts => {
+        if (pts.length === 1) {
+          c.beginPath();
+          c.fillStyle = color;
+          c.arc(pts[0].x, pts[0].y, 2.2, 0, Math.PI * 2);
+          c.fill();
+          return;
+        }
+        if (histKey !== 'all') {
+          const fade = c.createLinearGradient(0, pad.t, 0, base);
+          fade.addColorStop(0, color + 'f2');
+          fade.addColorStop(0.42, color + 'a8');
+          fade.addColorStop(1, color + '00');
+          c.beginPath();
+          smooth(c, pts);
+          c.lineTo(pts[pts.length - 1].x, base);
+          c.lineTo(pts[0].x, base);
+          c.closePath();
+          c.fillStyle = fade;
+          c.fill();
+        }
         c.beginPath();
         smooth(c, pts);
-        c.lineTo(pts[pts.length - 1].x, base);
-        c.lineTo(pts[0].x, base);
-        c.closePath();
-        c.fillStyle = fade;
-        c.fill();
-      }
-      c.beginPath();
-      smooth(c, pts);
-      c.strokeStyle = color;
-      c.lineWidth = 2.4;
-      c.lineJoin = 'round';
-      c.lineCap = 'round';
-      c.stroke();
+        c.strokeStyle = color;
+        c.lineWidth = 2.4;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      });
     });
   }
   function tickText(ts) {
@@ -292,7 +317,11 @@ $(function () {
   function paintTicks(data) {
     const box = document.getElementById('ticks');
     if (!box) return;
-    const times = (data || []).map(p => +p.t || 0).filter(Boolean);
+    let times = [];
+    if (histTo > histFrom) {
+      const n = histRange === 'live' ? 5 : 3;
+      for (let i = 0; i < n; i++) times.push(Math.round(histFrom + (histTo - histFrom) * (i / (n - 1))));
+    } else times = (data || []).map(p => +p.t || 0).filter(Boolean);
     if (!times.length) {
       box.textContent = '';
       return;
@@ -483,11 +512,19 @@ $(function () {
     $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
     syncInstall();
-    const mode = m ? 'live' : 'wait';
+    const mode = m || s.status === 'down' ? 'live' : 'wait';
     if ($('#sbody').attr('data-mode') !== mode) {
-      $('#sbody').attr('data-mode', mode).html(m ? liveBody() : '<p class="wait">Waiting for the first report</p>');
+      $('#sbody').attr('data-mode', mode).html(mode === 'live' ? liveBody() : '<p class="wait">Waiting for the first report</p>');
     }
-    if (m) {
+    if (s.status === 'down') {
+      gaugesOff($('#sbody'));
+      $('#m-up').removeData('base').data('st', 'down').text('—');
+      $('#m-svc-n').text('0');
+      $('#svc').empty();
+      fillSeries();
+      $('#range').val(histRange);
+      drawTrend();
+    } else if (m) {
       const cores = Math.max(1, +m.cores || 1);
       const loadp = Math.max(0, Math.min(100, (+m.load1 || 0) / cores * 100));
       setGauge($('#sbody [data-k=mem]'), pc(m.mem_used, m.mem_total), fb(m.mem_used) + ' / ' + fb(m.mem_total), pc(m.mem_used, m.mem_total) + '%');
@@ -536,6 +573,15 @@ $(function () {
       api({ action: 'history', id: cfg.id, range: range }, { quiet: true }).done(r => {
         if (req !== histReq || range !== histRange) return;
         histData = r.points || [];
+        histFrom = +r.from || 0;
+        histTo = +r.to || 0;
+        histGap = +r.gap || 0;
+        if (!nicNames.length) {
+          const found = [];
+          histData.forEach(p => Object.keys(p.nics || {}).forEach(n => { if (found.indexOf(n) < 0) found.push(n); }));
+          if (found.length) nicNames = found;
+        }
+        fillSeries();
         drawTrend();
       });
     };
@@ -620,8 +666,14 @@ $(function () {
     $g.find('.amt').text(amount);
     if (usage != null) $g.find('small').text(usage).css('color', color);
   }
+  function gaugesOff($root) {
+    $root.find('.gauge').each(function () {
+      setGauge($(this), 0, '—', '—', '#9a9aa3');
+    });
+  }
   function metaLine(s) {
     const bits = [];
+    if (s.status === 'down') return '';
     if (s.m) bits.push('Up ' + uptime(s.m.uptime, s.status === 'online' ? s.last_seen : 0));
     if (s.m) bits.push('Load ' + (+s.m.load1).toFixed(2));
     return bits.join(' · ');
@@ -637,6 +689,13 @@ $(function () {
     if (s.m) $a.data({ up: s.m.uptime, seen: s.last_seen, load: (+s.m.load1).toFixed(2), st: s.status });
     else $a.removeData('up');
     const m = s.m;
+    if (s.status === 'down') {
+      $a.find('.wait').prop('hidden', true);
+      $a.find('.gauges').prop('hidden', false);
+      $a.removeData('up');
+      gaugesOff($a);
+      return;
+    }
     $a.find('.wait').prop('hidden', !!m);
     $a.find('.gauges').prop('hidden', !m);
     if (!m) return;
