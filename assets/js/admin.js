@@ -412,6 +412,8 @@ $(function () {
   let logFileSig = null;
   let logListed = false;
   let logShown = 0;
+  let logOpen = false;
+  let logWant = 0;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -745,9 +747,11 @@ $(function () {
       $('#log-status').text('Enter a log file path.');
       return;
     }
+    if (op === 'tail') { logOpen = true; logWant = 0; }
     $('#log-status').text('Waiting for the agent…');
     api({ action: 'log', id: cfg.id, op: op, path: path, n: String(logLines()) }).done(r => {
       logWait = r.id || 0;
+      if (op === 'tail') logWant = logWait;
     }).fail(xhr => {
       logWait = 0;
       let msg = 'Could not request the log';
@@ -758,7 +762,10 @@ $(function () {
   function paintLog(s) {
     if (!$('#log-files').length) return;
     const done = s.log && typeof s.log === 'object' ? s.log : null;
-    if (logWait && done && done.id === logWait) logWait = 0;
+    if (logWait && done && done.id === logWait) {
+      logWait = 0;
+      if (done.op === 'tail') logWant = done.id;
+    }
     if (done && done.op === 'list' && Array.isArray(done.files)) {
       logFiles = done.files.slice();
       logListed = true;
@@ -787,13 +794,15 @@ $(function () {
         $(this).toggleClass('on', !!(done && done.op === 'tail' && done.path === $(this).attr('data-path')));
       });
     }
-    if (done && done.op === 'tail' && done.id !== logShown) {
+    const viewing = logOpen && done && done.op === 'tail' && done.id === logWant && !logWait;
+    $('#log-files').prop('hidden', viewing);
+    $('#log-pane').prop('hidden', !viewing);
+    if (viewing && done.id !== logShown) {
       logShown = done.id;
       const lines = done.lines || [];
       $('#log-name').text(done.path || '');
       $('#log-meta').text(done.err ? '' : (lines.length + (lines.length === 1 ? ' line' : ' lines')));
       $('#log-view').text(done.err ? done.err : (lines.length ? lines.join('\n') : '(empty)'));
-      $('#log-pane').prop('hidden', false);
     }
     if (logWait) $('#log-status').text('Waiting for the agent…');
     else if ($('#log-status').text() === 'Waiting for the agent…') $('#log-status').text('');
@@ -830,7 +839,7 @@ $(function () {
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
-        + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span></div><pre class="logview" id="log-view"></pre></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
         + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
@@ -841,6 +850,18 @@ $(function () {
       $('#log-open').on('click', openTypedLog);
       $('#log-path').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openTypedLog(); } });
       $('#log-refresh').on('click', () => askLog('list', ''));
+      $('#log-copy').on('click', function () {
+        const $b = $(this);
+        copyText($('#log-view').text());
+        $b.text('Copied');
+        clearTimeout($b.data('tt'));
+        $b.data('tt', setTimeout(() => $b.text('Copy'), 1600));
+      });
+      $('#log-close').on('click', () => {
+        logOpen = false;
+        $('#log-pane').prop('hidden', true);
+        $('#log-files').prop('hidden', false);
+      });
       $('#log-files').on('click', '.logf', function () {
         const p = $(this).attr('data-path') || '';
         $('#log-path').val(p);
