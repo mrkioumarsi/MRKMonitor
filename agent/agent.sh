@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.54
+AGENT_VER=1.1.55
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -160,7 +160,7 @@ term_stop() {
   rm -f /var/lib/mrkmonitor/term.ctrl /var/lib/mrkmonitor/term.out
 }
 term_start() {
-  local py=/var/lib/mrkmonitor/pty.py ctrl=/var/lib/mrkmonitor/term.ctrl out=/var/lib/mrkmonitor/term.out
+  local py=/var/lib/mrkmonitor/mrkterm.py ctrl=/var/lib/mrkmonitor/term.ctrl out=/var/lib/mrkmonitor/term.out
   if [ -n "$TERM_PID" ] && kill -0 "$TERM_PID" 2>/dev/null; then
     return 0
   fi
@@ -253,7 +253,7 @@ try:
 except OSError:
     pass
 PY
-  rm -f "$ctrl" "$out"
+  rm -f "$ctrl" "$out" /var/lib/mrkmonitor/pty.py
   mkfifo "$ctrl"
   : > "$out"
   exec 7<>"$ctrl"

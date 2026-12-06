@@ -843,11 +843,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=60';
+      css.href = 'assets/vendor/xterm.css?v=61';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=60').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=60'));
+    return loadScript('assets/vendor/xterm.js?v=61').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=61'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
