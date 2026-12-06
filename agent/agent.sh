@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.51
+AGENT_VER=1.1.52
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -164,7 +164,7 @@ term_start() {
   if [ -n "$TERM_PID" ] && kill -0 "$TERM_PID" 2>/dev/null; then
     return 0
   fi
-  command -v python3 >/dev/null 2>&1 || return 1
+  command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 || return 1
   term_stop
   cat > "$py" <<'PY'
 import os, sys, pty, select, struct, fcntl, termios, signal, base64
@@ -174,7 +174,7 @@ if pid == 0:
     os.environ["TERM"] = "xterm-256color"
     os.chdir("/root" if os.path.isdir("/root") else "/")
     shell = "/bin/bash" if os.path.exists("/bin/bash") else "/usr/bin/bash"
-    os.execv(shell, [shell, "-i"])
+    os.execv(shell, [shell, "--noprofile", "--norc", "-i"])
 out = open(out_path, "ab", buffering=0)
 ctrl = open(ctrl_path, "r", buffering=1)
 def resize(cols, rows):
@@ -222,16 +222,47 @@ PY
   mkfifo "$ctrl"
   : > "$out"
   exec 7<>"$ctrl"
-  python3 -u "$py" "$ctrl" "$out" >/dev/null 2>&1 &
+  local pybin=python3
+  command -v python3 >/dev/null 2>&1 || pybin=python
+  "$pybin" -u "$py" "$ctrl" "$out" >/var/lib/mrkmonitor/term.err 2>&1 &
   TERM_PID=$!
+  sleep 0.3
+  if ! kill -0 "$TERM_PID" 2>/dev/null; then
+    cat /var/lib/mrkmonitor/term.err >> "$out" 2>/dev/null || true
+    TERM_PID=""
+    return 1
+  fi
+  TERM_MODE=py
+  return 0
+}
+term_start_script() {
+  local ctrl=/var/lib/mrkmonitor/term.ctrl out=/var/lib/mrkmonitor/term.out
+  command -v script >/dev/null 2>&1 || return 1
+  rm -f "$ctrl" "$out"
+  mkfifo "$ctrl"
+  : > "$out"
+  exec 7<>"$ctrl"
+  script -q -f -c "exec bash --noprofile --norc -i" "$out" < "$ctrl" >/dev/null 2>/var/lib/mrkmonitor/term.err &
+  TERM_PID=$!
+  sleep 0.3
+  if ! kill -0 "$TERM_PID" 2>/dev/null; then
+    cat /var/lib/mrkmonitor/term.err >> "$out" 2>/dev/null || true
+    TERM_PID=""
+    return 1
+  fi
+  TERM_MODE=script
   return 0
 }
 term_live() {
   local raw tout sz off=0 cols=0 rows=0 inb iid body n
   local url="$BASE/api/term.php"
-  if ! term_start; then
+  if ! term_start && ! term_start_script; then
+    tout=$(base64 /var/lib/mrkmonitor/term.out 2>/dev/null | tr -d '\n')
     term_nonce
-    post "{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1}" /var/lib/mrkmonitor/term.body "$url" || true
+    body="{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1"
+    if [ -n "$tout" ]; then body="$body,\"tout\":\"$tout\""; fi
+    body="$body}"
+    post "$body" /var/lib/mrkmonitor/term.body "$url" || true
     return 0
   fi
   while true; do
@@ -270,7 +301,11 @@ term_live() {
       if [ "$inb" != "$raw" ]; then
         inb=${inb%%\"*}
         if [ -n "$inb" ]; then
-          printf 'I %s\n' "$inb" >&7
+          if [ "$TERM_MODE" = "script" ]; then
+            printf '%s' "$inb" | base64 -d >&7 2>/dev/null || true
+          else
+            printf 'I %s\n' "$inb" >&7
+          fi
         fi
       fi
       iid=${raw#*\"iid\":}
@@ -283,7 +318,7 @@ term_live() {
       n=${n%%[^0-9]*}
       inb=${raw#*\"rows\":}
       inb=${inb%%[^0-9]*}
-      if [ -n "$n" ] && [ -n "$inb" ] && { [ "$n" != "$cols" ] || [ "$inb" != "$rows" ]; }; then
+      if [ "$TERM_MODE" != "script" ] && [ -n "$n" ] && [ -n "$inb" ] && { [ "$n" != "$cols" ] || [ "$inb" != "$rows" ]; }; then
         cols=$n
         rows=$inb
         printf 'R %s %s\n' "$cols" "$rows" >&7

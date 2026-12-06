@@ -842,11 +842,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=57';
+      css.href = 'assets/vendor/xterm.css?v=58';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=57').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=57'));
+    return loadScript('assets/vendor/xterm.js?v=58').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=58'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
@@ -866,7 +866,6 @@ $(function () {
       if (r.dead) {
         termLive = false;
         termStatus('Shell ended');
-        $('#term-connect').prop('hidden', false);
         return;
       }
       if (r.beat) termStatus('Live');
@@ -876,11 +875,9 @@ $(function () {
     const size = termSize();
     termLive = true;
     termStatus('Waiting for the agent…');
-    $('#term-connect').prop('hidden', true);
     api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }).fail(() => {
       termLive = false;
       termStatus('Could not open the shell');
-      $('#term-connect').prop('hidden', false);
     });
     if (!termTimer) termTimer = setInterval(pullTerm, 250);
   }
@@ -890,18 +887,24 @@ $(function () {
     if (cfg.id) api({ action: 'term_close', id: cfg.id });
     if (termBox) { termBox.dispose(); termBox = null; termFit = null; }
     $('#term-screen').empty();
-    termStatus('Closed');
-    $('#term-connect').prop('hidden', false);
+    termStatus('Disconnected');
   }
   function ensureTerm() {
-    ensureXterm().then(() => {
+    return ensureXterm().then(() => {
       if (!$('#term-screen').length || !window.Terminal || !window.FitAddon) return;
       if (!termBox) {
+        const pane = document.getElementById('pane-term');
+        const look = pane ? getComputedStyle(pane) : null;
         termBox = new window.Terminal({
           cursorBlink: true,
           fontSize: window.innerWidth < 820 ? 13 : 14,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-          theme: { background: '#0d0b1e', foreground: '#f4f2ff', cursor: '#c4b5fd', selectionBackground: '#6c5ce788' },
+          theme: {
+            background: look && look.backgroundColor ? look.backgroundColor : '#16142a',
+            foreground: look && look.color ? look.color : '#f4f2ff',
+            cursor: '#6c5ce7',
+            selectionBackground: '#6c5ce788'
+          },
           scrollback: 5000
         });
         termFit = new window.FitAddon.FitAddon();
@@ -917,7 +920,7 @@ $(function () {
           api({ action: 'term_size', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }, { quiet: true });
         });
         window.addEventListener('resize', () => { if (termFit && !$('#pane-term').attr('hidden')) termSize(); });
-        setTimeout(() => { if (termFit) termSize(); connectTerm(); }, 60);
+        setTimeout(() => { if (termFit) termSize(); }, 60);
       }
     }).catch(() => {
       $('#term-status').text('Could not load the terminal');
@@ -954,7 +957,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Close</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -962,7 +965,7 @@ $(function () {
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="moncard" id="moncard"><span class="monico"><i class="fa-solid fa-signal" id="mon-ico"></i></span><div class="moncopy"><b id="mon-state">On</b><p id="mon-note">Live readings are on.</p></div><label class="sw monsw"><input type="checkbox" id="mon" checked><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
-      $('#term-connect').on('click', () => connectTerm());
+      $('#term-connect').on('click', () => { ensureTerm().then(() => connectTerm()); });
       $('#term-close').on('click', () => closeTerm());
       const openTypedLog = () => askLog('tail', $('#log-path').val());
       $('#log-open').on('click', openTypedLog);
