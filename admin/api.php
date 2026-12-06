@@ -454,6 +454,7 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
         term_state_mutate($id, function (array $state) use ($cols, $rows): array {
             $state['on'] = 1;
             $state['dead'] = 0;
+            $state['beat'] = 0;
             $state['cols'] = $cols;
             $state['rows'] = $rows;
             $state['out'] = '';

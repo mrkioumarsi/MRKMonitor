@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.50
+AGENT_VER=1.1.51
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -173,7 +173,8 @@ pid, fd = pty.fork()
 if pid == 0:
     os.environ["TERM"] = "xterm-256color"
     os.chdir("/root" if os.path.isdir("/root") else "/")
-    os.execv("/bin/bash", ["bash", "-i"])
+    shell = "/bin/bash" if os.path.exists("/bin/bash") else "/usr/bin/bash"
+    os.execv(shell, [shell, "-i"])
 out = open(out_path, "ab", buffering=0)
 ctrl = open(ctrl_path, "r", buffering=1)
 def resize(cols, rows):
@@ -196,8 +197,8 @@ while True:
         out.write(data)
     if ctrl in ready:
         line = ctrl.readline()
-        if not line:
-            break
+        if line == "":
+            continue
         line = line.rstrip("\n")
         if line == "Q":
             break
@@ -235,8 +236,16 @@ term_live() {
   fi
   while true; do
     if ! kill -0 "$TERM_PID" 2>/dev/null; then
+      tout=""
+      sz=$(stat -c %s /var/lib/mrkmonitor/term.out 2>/dev/null || echo 0)
+      if [ "$sz" -gt "$off" ]; then
+        tout=$(tail -c $((sz - off)) /var/lib/mrkmonitor/term.out | base64 | tr -d '\n')
+      fi
       term_nonce
-      post "{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1}" /var/lib/mrkmonitor/term.body "$url" || true
+      body="{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1"
+      if [ -n "$tout" ]; then body="$body,\"tout\":\"$tout\""; fi
+      body="$body}"
+      post "$body" /var/lib/mrkmonitor/term.body "$url" || true
       term_stop
       return 0
     fi

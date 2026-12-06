@@ -419,6 +419,7 @@ $(function () {
   let termTimer = 0;
   let termLive = false;
   let termPulling = false;
+  let termNote = '';
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -586,7 +587,9 @@ $(function () {
     return true;
   }
   function showTab(k) {
+    const same = srvTab === k && $('#pane-' + k).length && !$('#pane-' + k).attr('hidden');
     srvTab = k;
+    if (same) return;
     $('#tabs button').each(function () {
       const on = $(this).attr('data-tab') === k;
       $(this).toggleClass('on', on).attr('aria-selected', on ? 'true' : 'false');
@@ -839,16 +842,21 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=56';
+      css.href = 'assets/vendor/xterm.css?v=57';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=56').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=56'));
+    return loadScript('assets/vendor/xterm.js?v=57').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=57'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
     termFit.fit();
     return { cols: termBox.cols || 80, rows: termBox.rows || 24 };
+  }
+  function termStatus(text) {
+    if (termNote === text) return;
+    termNote = text;
+    $('#term-status').text(text);
   }
   function pullTerm() {
     if (!termLive || termPulling || !cfg.id) return;
@@ -856,21 +864,22 @@ $(function () {
     api({ action: 'term_poll', id: cfg.id }, { quiet: true }).done(r => {
       if (r.b && termBox) termBox.write(b64Bytes(r.b));
       if (r.dead) {
-        $('#term-status').text('Shell ended');
         termLive = false;
-      } else if (r.beat) {
-        $('#term-status').text('');
+        termStatus('Shell ended');
+        $('#term-connect').prop('hidden', false);
+        return;
       }
+      if (r.beat) termStatus('Live');
     }).always(() => { termPulling = false; });
   }
   function connectTerm() {
     const size = termSize();
     termLive = true;
-    $('#term-status').text('Waiting for the agent…');
+    termStatus('Waiting for the agent…');
     $('#term-connect').prop('hidden', true);
     api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }).fail(() => {
       termLive = false;
-      $('#term-status').text('Could not open the shell');
+      termStatus('Could not open the shell');
       $('#term-connect').prop('hidden', false);
     });
     if (!termTimer) termTimer = setInterval(pullTerm, 250);
@@ -881,7 +890,7 @@ $(function () {
     if (cfg.id) api({ action: 'term_close', id: cfg.id });
     if (termBox) { termBox.dispose(); termBox = null; termFit = null; }
     $('#term-screen').empty();
-    $('#term-status').text('Closed');
+    termStatus('Closed');
     $('#term-connect').prop('hidden', false);
   }
   function ensureTerm() {
@@ -907,10 +916,9 @@ $(function () {
           if (!cfg.id) return;
           api({ action: 'term_size', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }, { quiet: true });
         });
-        window.addEventListener('resize', () => { if (termFit && $('#pane-term').is(':visible')) termSize(); });
+        window.addEventListener('resize', () => { if (termFit && !$('#pane-term').attr('hidden')) termSize(); });
+        setTimeout(() => { if (termFit) termSize(); connectTerm(); }, 60);
       }
-      termSize();
-      if (!termLive) connectTerm();
     }).catch(() => {
       $('#term-status').text('Could not load the terminal');
     });
