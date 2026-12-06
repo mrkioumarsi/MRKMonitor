@@ -405,6 +405,7 @@ $(function () {
   let current = null;
   let viewGen = 0;
   let svcManage = false;
+  let svcFind = '';
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -685,6 +686,8 @@ $(function () {
       if (!all.length) {
         const pickNote = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : 'No services reported');
         $box.append($('<p class="muted">').text(pickNote));
+      } else {
+        $box.append($('<input id="svc-find" type="search" placeholder="Search services" dir="ltr" autocomplete="off">').val(svcFind));
       }
       all.forEach(name => {
         $box.append($('<div class="pickrow">').toggleClass('fail', failed.indexOf(name) >= 0).append(
@@ -695,15 +698,33 @@ $(function () {
           )
         ));
       });
+      filterSvc();
     }
     $('#svc-manage').text(svcManage ? 'Done' : 'Manage').toggleClass('on', svcManage);
     $('#svc, #svc-empty').toggle(!svcManage);
     $('#svc-pick').toggleClass('on', svcManage);
   }
+  function filterSvc() {
+    const q = svcFind.trim().toLowerCase();
+    let shown = 0;
+    $('#svc-pick .pickrow').each(function () {
+      const hit = !q || $(this).find('.pickname').text().toLowerCase().indexOf(q) >= 0;
+      $(this).toggleClass('gone', !hit);
+      if (hit) shown++;
+    });
+    let $none = $('#svc-pick .nomatch');
+    if (q && !shown && $('#svc-pick .pickrow').length) {
+      if (!$none.length) $none = $('<p class="muted nomatch">').text('No matching services').appendTo('#svc-pick');
+      $none.removeAttr('hidden');
+    } else if ($none.length) {
+      $none.attr('hidden', true);
+    }
+  }
   function paintAgent(s) {
     const $v = $('#agent-ver');
     if (!$v.length) return;
-    $v.text((s.agent_ver || '').trim() || '—');
+    const ver = (s.agent_ver || '').trim();
+    $v.text(ver ? (/^v/i.test(ver) ? ver : 'V' + ver) : '—');
   }
   function paintMon(s) {
     if (!$('#mon').length) return;
@@ -740,6 +761,10 @@ $(function () {
         svcManage = !svcManage;
         svcSig = '';
         if (current) paintSvc(current);
+      });
+      $('#svc-pick').on('input', '#svc-find', function () {
+        svcFind = this.value;
+        filterSvc();
       });
       $('#svc-pick').on('change', 'input', function () {
         const names = [];
@@ -1238,14 +1263,19 @@ $(function () {
     });
     return $('<label class="filepick">').append($img, $('<span class="fp-txt">').append($('<span>').text(label), $file), $input);
   }
+  function tzRow(zones, current) {
+    const $sel = $('<select name="tz">');
+    zones.forEach(z => $sel.append($('<option>').val(z.id).text(z.label).prop('selected', z.id === current)));
+    return $('<div class="tzrow">').append($sel, $('<button class="btn pri" type="submit">').text('Save'));
+  }
   function settings() {
     api({ action: 'settings' }).done(r => {
       const row = r.row || {};
       cfg.totp = !!r.totp;
-      const form = (id, title, nodes) => {
+      const form = (id, title, nodes, saveIn) => {
         const $f = $('<form class="glass pad part">').append($('<h2>').text(title));
         nodes.forEach(n => $f.append(n));
-        $f.append($('<button class="btn pri" type="submit">').text('Save'));
+        if (!saveIn) $f.append($('<button class="btn pri" type="submit">').text('Save'));
         $f.on('submit', function (e) {
           e.preventDefault();
           const done = res => { toast('Saved'); if (res.reload) location.reload(); };
@@ -1319,7 +1349,7 @@ $(function () {
           filePick('app_icon', 'App icon', r.logo || 'assets/icon.svg'),
           filePick('favicon', 'Favicon', r.favicon || 'assets/icon.svg')
         ]),
-        form('general', 'Timezone', [$('<select name="tz">').append((r.zones || []).map(z => $('<option>').val(z.id).text(z.label).prop('selected', z.id === (row.tz || 'UTC'))))]),
+        form('general', 'Timezone', [tzRow(r.zones || [], row.tz || 'UTC')], true),
         $totp,
         updateCard(),
         pass
