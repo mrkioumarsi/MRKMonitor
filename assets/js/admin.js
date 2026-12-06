@@ -155,6 +155,8 @@ $(function () {
   let histFrom = 0;
   let histTo = 0;
   let histGap = 0;
+  let trendPts = [];
+  let trendGeom = null;
   let nicNames = [];
   let nicPick = '';
   let trendWait = false;
@@ -244,12 +246,19 @@ $(function () {
     });
     c.restore();
     paintTicks(data);
-    if (!data.length) return;
+    if (!data.length) {
+      trendPts = [];
+      trendGeom = null;
+      hideTrendTip();
+      return;
+    }
     const span = Math.max(1, (histTo || 0) - (histFrom || 0));
     const xOf = (p, i) => histTo > histFrom
       ? pad.l + (((+p.t || histFrom) - histFrom) / span) * iw
       : pad.l + (data.length === 1 ? 0 : i / (data.length - 1)) * iw;
     const gap = histGap || (histRange === 'live' ? 8 : 1);
+    trendPts = data.map((p, i) => ({ t: +p.t || 0, x: xOf(p, i), row: p }));
+    trendGeom = { padL: pad.l, iw: iw, from: histFrom, to: histTo, gap: gap };
     keys.forEach(item => {
       const key = item[0];
       const color = item[1];
@@ -461,7 +470,7 @@ $(function () {
     $small.find('.nicmenu button').removeClass('on').filter(function () { return $(this).attr('data-nic') === nicPick; }).addClass('on');
   }
   function liveBody() {
-    return '<div class="trendbox"><canvas class="trend" id="trend"></canvas><div class="ticks" id="ticks"></div></div>'
+    return '<div class="trendbox"><canvas class="trend" id="trend"></canvas><div class="trendhair" id="trendhair"></div><div class="ticks" id="ticks"></div><div class="trendwait" id="trendwait">Waiting for the first report</div></div>'
       + '<div class="chartop"><select id="series"></select><select id="range"><option value="live">Live</option><option value="1h">1 hour</option><option value="1d">1 day</option><option value="1w">1 week</option><option value="1m">1 month</option><option value="6m">6 months</option></select></div>'
       + '<div class="sgauges">'
       + gaugeBox('mem', 'fa-memory', 'RAM')
@@ -470,19 +479,112 @@ $(function () {
       + gaugeBox('swap', 'fa-right-left', 'Swap')
       + gaugeBox('net', 'fa-network-wired', 'Network')
       + gaugeBox('load', 'fa-gauge-high', 'Load')
-      + '</div><p class="host" id="m-up"></p>'
-      + '<p>Running services (<span id="m-svc-n">0</span>)</p><div class="svc" id="svc"></div>';
+      + '</div>';
+  }
+  function tipHtml(row) {
+    const names = { mem: 'RAM', cpu: 'CPU', disk: 'Disk', swap: 'Swap', load: 'Load' };
+    const keys = histKey === 'all' ? seriesSpec() : seriesSpec().filter(s => s[0] === histKey);
+    let html = '<time>' + tickText(+row.t || 0) + '</time>';
+    keys.forEach(item => {
+      const key = item[0];
+      if (key.indexOf('nic:') === 0) {
+        const nic = row.nics && row.nics[key.slice(4)];
+        if (!nic) return;
+        const val = (+nic.u || 0) > 0 ? (+nic.u).toFixed(1) + '%' : rate(+nic.b || 0);
+        html += '<div><i style="background:' + item[1] + '"></i><span>' + esc(key.slice(4)) + '</span><b>' + val + '</b></div>';
+        return;
+      }
+      html += '<div><i style="background:' + item[1] + '"></i><span>' + names[key] + '</span><b>' + (+row[key] || 0).toFixed(1) + '%</b></div>';
+    });
+    return html;
+  }
+  function hideTrendTip() {
+    $('#trendtip, #trendhair').removeClass('on');
+  }
+  function showTrendTip(e) {
+    const g = trendGeom;
+    const canvas = e.currentTarget;
+    if (!g || !trendPts.length) { hideTrendTip(); return; }
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    if (x < g.padL || x > g.padL + g.iw) { hideTrendTip(); return; }
+    const span = Math.max(1, (g.to || 0) - (g.from || 0));
+    const t = g.to > g.from ? g.from + ((x - g.padL) / g.iw) * span : 0;
+    let best = null;
+    let bestD = 1e15;
+    trendPts.forEach(pt => {
+      const d = g.to > g.from ? Math.abs(pt.t - t) : Math.abs(pt.x - x);
+      if (d < bestD) { best = pt; bestD = d; }
+    });
+    const limit = g.to > g.from ? Math.max(1, g.gap / 2) : 24;
+    if (!best || bestD > limit) { hideTrendTip(); return; }
+    const $tip = $('#trendtip');
+    if (!$tip.length) $('body').append('<div class="trendtip" id="trendtip"></div>');
+    const $box = $('#trendtip');
+    $box.html(tipHtml(best.row)).addClass('on');
+    const tw = $box.outerWidth();
+    const th = $box.outerHeight();
+    let left = e.clientX + 14;
+    let top = e.clientY + 16;
+    if (left + tw > window.innerWidth - 8) left = e.clientX - tw - 14;
+    if (top + th > window.innerHeight - 8) top = e.clientY - th - 16;
+    $box.css({ left: left, top: top });
+    const host = canvas.parentElement.getBoundingClientRect();
+    $('#trendhair').css({ left: (rect.left - host.left) + best.x }).addClass('on');
+  }
+  function paintUptime(s) {
+    const $u = $('#m-up').removeClass('bad warn mut').removeData('base');
+    const $seen = $('#m-seen');
+    if (s.status === 'down') {
+      $u.addClass('bad').data('st', 'down').text('Unreachable');
+      $seen.text(s.last_seen ? 'Last report ' + ago(s.last_seen) : '');
+      return;
+    }
+    if (s.status === 'stopped') {
+      $u.addClass('warn').data('st', 'stopped').text('Stopped');
+      $seen.text('The agent was stopped');
+      return;
+    }
+    if (s.status === 'off') {
+      $u.addClass('mut').data('st', 'off').text('Offline');
+      $seen.text('The server is powered off');
+      return;
+    }
+    if (s.status !== 'online' || !s.m) {
+      $u.addClass('mut').data('st', 'pending').text('Waiting');
+      $seen.text('No report yet');
+      return;
+    }
+    $u.data({ base: s.m.uptime, seen: s.last_seen, st: 'online' }).text(uptime(s.m.uptime, s.last_seen));
+    $seen.text('Last report ' + ago(s.last_seen));
+  }
+  function paintSvc(s) {
+    const failed = s.status === 'down' || s.status === 'pending' || !s.m ? [] : (s.failed || []);
+    const services = s.status === 'down' || s.status === 'pending' || !s.m ? [] : (s.services || []);
+    $('#m-svc-n').text(String(services.length));
+    $('#m-fail').text(String(failed.length));
+    $('#svc').html(failed.map(x => '<span class="f">' + esc(x) + '</span>').join('') + services.map(x => '<span>' + esc(x) + '</span>').join(''));
+    const note = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : (services.length || failed.length ? '' : 'No services reported'));
+    $('#svc-empty').text(note);
   }
   function paintServer(s) {
     current = s;
     const y = window.scrollY;
     if (!$('#srv').length) {
-      $('#main').html('<article class="glass pad" id="srv">'
-        + '<p class="host" id="shostline"></p><div id="sbody"></div>'
-        + '<p>Install command</p><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
-        + '<p>Agent commands</p><code class="sel" id="ocmd"></code>'
-        + '<p>API key</p><div class="copyline"><code class="sel" id="skey"></code><button class="btn" type="button" id="kcopy"><i class="fa-solid fa-copy"></i> Copy</button><button class="btn" type="button" id="rekey">New key</button></div>'
-        + '<button class="btn red" id="del" type="button">Delete server</button></article>');
+      $('#main').html('<article class="glass pad" id="srv"><div id="sbody"></div></article>'
+        + '<article class="glass pad part"><h2>Uptime</h2><p class="upbig" id="m-up">—</p><p class="muted" id="m-seen"></p></article>'
+        + '<article class="glass pad part"><h2>Services</h2><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p></article>'
+        + '<article class="glass pad part" id="ops"><h2>Agent</h2>'
+        + '<span class="ops-k">Install</span><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
+        + '<span class="ops-k">API key</span><div class="copyline"><code class="sel" id="skey"></code><button class="btn" type="button" id="kcopy"><i class="fa-solid fa-copy"></i> Copy</button><button class="btn" type="button" id="rekey">New key</button></div>'
+        + '<span class="ops-k">Commands</span><div id="ocmds"></div>'
+        + '<div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
+      agentCmds.split('\n').forEach(line => {
+        $('#ocmds').append($('<div class="cmdrow">').append(
+          $('<code class="sel">').text(line),
+          $('<button class="btn" type="button">').attr('aria-label', 'Copy').html('<i class="fa-solid fa-copy"></i>').on('click', () => copyText(line))
+        ));
+      });
       $('#icopy').on('click', () => copyText($('#icmd').text()));
       $('#kcopy').on('click', () => copyText($('#skey').text()));
       $('#rekey').on('click', () => {
@@ -508,19 +610,14 @@ $(function () {
     const m = s.m;
     $('#title').text(s.host || s.name);
     $('#sos').text([s.os || s.os_family || '', s.ip || ''].filter(Boolean).join(' · '));
-    $('#shostline').text('').hide();
-    $('#ocmd').text(agentCmds);
     $('#skey').text(s.key || '');
     syncInstall();
-    const mode = m || s.status === 'down' ? 'live' : 'wait';
-    if ($('#sbody').attr('data-mode') !== mode) {
-      $('#sbody').attr('data-mode', mode).html(mode === 'live' ? liveBody() : '<p class="wait">Waiting for the first report</p>');
-    }
-    if (s.status === 'down') {
+    if (!$('#trend').length) $('#sbody').html(liveBody());
+    $('#trendwait').toggleClass('on', !m && s.status !== 'down');
+    paintUptime(s);
+    paintSvc(s);
+    if (s.status === 'down' || !m) {
       gaugesOff($('#sbody'));
-      $('#m-up').removeData('base').data('st', 'down').text('—');
-      $('#m-svc-n').text('0');
-      $('#svc').empty();
       fillSeries();
       $('#range').val(histRange);
       drawTrend();
@@ -533,9 +630,6 @@ $(function () {
       setGauge($('#sbody [data-k=swap]'), pc(m.swap_used, m.swap_total), fb(m.swap_used) + ' / ' + fb(m.swap_total), pc(m.swap_used, m.swap_total) + '%');
       paintNet(m);
       setGauge($('#sbody [data-k=load]'), loadp, (+m.load1).toFixed(2), cores + ' cores');
-      $('#m-up').data({ base: m.uptime, seen: s.last_seen, st: s.status }).text('Up ' + uptime(m.uptime, s.status === 'online' ? s.last_seen : 0));
-      $('#m-svc-n').text((s.services || []).length);
-      $('#svc').html((s.failed || []).map(x => '<span class="f">' + esc(x) + '</span>').join('') + (s.services || []).map(x => '<span>' + esc(x) + '</span>').join(''));
       fillSeries();
       $('#range').val(histRange);
       drawTrend();
@@ -604,6 +698,8 @@ $(function () {
     $(document).on('change', '#series', function () { histKey = this.value; drawTrend(); });
     window.addEventListener('resize', () => drawTrend());
     $(document).on('change', '#range', function () { histRange = this.value; loadHist(true); });
+    $(document).on('pointermove', '#trend', showTrendTip);
+    $(document).on('pointerleave', '#trend', hideTrendTip);
     load();
     loadHist();
     setInterval(load, 2000);
@@ -844,22 +940,7 @@ $(function () {
       const $f = $(this);
       $f.find('[type=submit]').prop('disabled', true);
       api($f.serialize() + '&action=add').done(r => {
-        const cmd = installCmd(r.base, r.key);
-        $sheet.empty().append($('<div class="help">').append(
-          $('<h2>').text('Add server'),
-          $('<p>').text('Install command'),
-          $('<code class="sel">').text(cmd),
-          $('<button class="btn" type="button">').html('<i class="fa-solid fa-copy"></i> Copy install command').on('click', () => copyText(cmd)),
-          $('<p class="wait" id="aw">').text('Waiting for the first report'),
-          $('<a class="btn pri">').attr('href', 'server.php?id=' + r.id).text('Open server'),
-          $('<button class="btn" type="button" id="add-x">').text('Close')
-        ));
-        stopAddWatch();
-        addWatch = setInterval(() => {
-          api({ action: 'detail', id: r.id }, { quiet: true }).done(s => {
-            if (s.last_seen) { stopAddWatch(); $('#aw').text('First report received'); }
-          });
-        }, 2000);
+        location.href = 'server.php?id=' + r.id;
       }).fail(() => { $f.find('[type=submit]').prop('disabled', false); });
     });
     $('body').append($back, $sheet);
