@@ -421,6 +421,12 @@ $(function () {
   let termPulling = false;
   let termNote = '';
   let termFilled = false;
+  let termSendChain = Promise.resolve();
+  let termLatch = { ctrl: false, alt: false, shift: false };
+  let termHoldWait = 0;
+  let termHoldTimer = 0;
+  let termLayTimer = 0;
+  let termLayoutBound = false;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -603,7 +609,10 @@ $(function () {
       logAsked = true;
       askLog('list', '');
     }
-    if (k === 'term') ensureTerm();
+    if (k === 'term') {
+      ensureTerm();
+      termLayoutSoon();
+    } else termFull(false);
   }
   function paintCmds() {
     const key = ($('#skey').text() || '').trim();
@@ -843,16 +852,191 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=62';
+      css.href = 'assets/vendor/xterm.css?v=63';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=62').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=62'));
+    return loadScript('assets/vendor/xterm.js?v=63').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=63'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
     termFit.fit();
     return { cols: termBox.cols || 80, rows: termBox.rows || 24 };
+  }
+  function termSend(data) {
+    if (!termLive || !cfg.id || data == null || data === '') return;
+    const body = bytesB64(data);
+    termSendChain = termSendChain.then(() => new Promise(resolve => {
+      api({ action: 'term_in', id: cfg.id, b: body }, { quiet: true }).always(() => resolve());
+    })).catch(() => {});
+  }
+  function paintLatch() {
+    ['ctrl', 'alt', 'shift'].forEach(k => {
+      const on = !!termLatch[k];
+      $('#term-keys [data-k="' + k + '"]').toggleClass('on', on).attr('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function clearLatch() {
+    termLatch.ctrl = false;
+    termLatch.alt = false;
+    termLatch.shift = false;
+    paintLatch();
+  }
+  function termModNum() {
+    let n = 1;
+    if (termLatch.shift) n += 1;
+    if (termLatch.alt) n += 2;
+    if (termLatch.ctrl) n += 4;
+    return n;
+  }
+  function termAppCursor() {
+    try { return !!(termBox && termBox.modes && termBox.modes.applicationCursorKeysMode); } catch (e) { return false; }
+  }
+  function termSeq(name) {
+    const mod = termModNum();
+    const app = termAppCursor();
+    if (name === 'esc') return '\x1b';
+    if (name === 'tab') return termLatch.shift ? '\x1b[Z' : '\t';
+    if (name === 'bs') return '\x7f';
+    if (name === 'enter') return '\r';
+    if (name === 'intr') return '\x03';
+    const arrow = { up: 'A', down: 'B', right: 'C', left: 'D' };
+    if (arrow[name]) {
+      if (mod === 1 && app) return '\x1bO' + arrow[name];
+      if (mod === 1) return '\x1b[' + arrow[name];
+      return '\x1b[1;' + mod + arrow[name];
+    }
+    if (name === 'home' || name === 'end') {
+      const letter = name === 'home' ? 'H' : 'F';
+      if (mod === 1 && app) return '\x1bO' + letter;
+      if (mod === 1) return '\x1b[' + letter;
+      return '\x1b[1;' + mod + letter;
+    }
+    if (name === 'pgup' || name === 'pgdn') {
+      const code = name === 'pgup' ? '5' : '6';
+      if (mod === 1) return '\x1b[' + code + '~';
+      return '\x1b[' + code + ';' + mod + '~';
+    }
+    const fn = /^f(\d+)$/.exec(name);
+    if (!fn) return '';
+    const n = parseInt(fn[1], 10);
+    if (n >= 1 && n <= 4) {
+      const letter = 'PQRS'[n - 1];
+      if (mod === 1) return '\x1bO' + letter;
+      return '\x1b[1;' + mod + letter;
+    }
+    const code = { 5: 15, 6: 17, 7: 18, 8: 19, 9: 20, 10: 21, 11: 23, 12: 24 }[n];
+    if (!code) return '';
+    if (mod === 1) return '\x1b[' + code + '~';
+    return '\x1b[' + code + ';' + mod + '~';
+  }
+  function termApplyLatch(data) {
+    if (!data || (!termLatch.ctrl && !termLatch.alt && !termLatch.shift)) return data;
+    const named = {
+      '\x1b[A': 'up', '\x1b[B': 'down', '\x1b[C': 'right', '\x1b[D': 'left',
+      '\x1bOA': 'up', '\x1bOB': 'down', '\x1bOC': 'right', '\x1bOD': 'left',
+      '\x1b[H': 'home', '\x1b[F': 'end', '\x1bOH': 'home', '\x1bOF': 'end',
+      '\x1b[5~': 'pgup', '\x1b[6~': 'pgdn', '\t': 'tab'
+    };
+    if (named[data]) {
+      const seq = termSeq(named[data]);
+      clearLatch();
+      return seq;
+    }
+    if (data.charCodeAt(0) < 32 || data === '\x7f' || Array.from(data).length !== 1) {
+      clearLatch();
+      return data;
+    }
+    let out = data;
+    if (termLatch.shift && out >= 'a' && out <= 'z') out = out.toUpperCase();
+    if (termLatch.ctrl) {
+      const c = out.charCodeAt(0);
+      if (c >= 65 && c <= 90) out = String.fromCharCode(c - 64);
+      else if (c >= 97 && c <= 122) out = String.fromCharCode(c - 96);
+      else if (out === ' ') out = '\u0000';
+    }
+    if (termLatch.alt) out = '\x1b' + out;
+    clearLatch();
+    return out;
+  }
+  function focusTerm() {
+    if (!termBox) return;
+    const ta = termBox.textarea;
+    if (ta) {
+      ta.setAttribute('autocapitalize', 'off');
+      ta.setAttribute('autocomplete', 'off');
+      ta.setAttribute('autocorrect', 'off');
+      ta.setAttribute('spellcheck', 'false');
+      ta.setAttribute('enterkeyhint', 'send');
+      ta.style.fontSize = '16px';
+    }
+    try {
+      if (ta && ta.focus) ta.focus({ preventScroll: true });
+      else termBox.focus();
+    } catch (e) {
+      try { termBox.focus(); } catch (err) {}
+    }
+  }
+  function termHoldStop() {
+    if (termHoldWait) { clearTimeout(termHoldWait); termHoldWait = 0; }
+    if (termHoldTimer) { clearInterval(termHoldTimer); termHoldTimer = 0; }
+  }
+  function termHoldStart(name) {
+    termHoldStop();
+    const seq = termSeq(name);
+    clearLatch();
+    termSend(seq);
+    focusTerm();
+    if (name !== 'up' && name !== 'down' && name !== 'left' && name !== 'right' && name !== 'bs') return;
+    termHoldWait = setTimeout(() => {
+      termHoldWait = 0;
+      termHoldTimer = setInterval(() => termSend(termSeq(name)), 70);
+    }, 340);
+  }
+  function termLayout() {
+    const pane = document.getElementById('pane-term');
+    const screen = document.getElementById('term-screen');
+    if (!pane || !screen) return;
+    const full = pane.classList.contains('term-full');
+    const vv = window.visualViewport;
+    if (!full) {
+      pane.style.top = '';
+      pane.style.height = '';
+      const keyboard = vv && window.innerWidth < 980 && (window.innerHeight - vv.height) > 120;
+      if (keyboard && !pane.hasAttribute('hidden')) {
+        const keys = document.getElementById('term-keys');
+        const avail = vv.offsetTop + vv.height - screen.getBoundingClientRect().top - (keys ? keys.offsetHeight : 0) - 10;
+        screen.style.height = Math.max(96, Math.floor(avail)) + 'px';
+      } else screen.style.height = '';
+    } else {
+      pane.style.top = (vv ? vv.offsetTop : 0) + 'px';
+      pane.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+      screen.style.height = '';
+    }
+    if (termFit && !pane.hasAttribute('hidden')) termSize();
+  }
+  function termLayoutSoon() {
+    if (termLayTimer) clearTimeout(termLayTimer);
+    termLayTimer = setTimeout(termLayout, 40);
+  }
+  function termFull(force) {
+    const pane = document.getElementById('pane-term');
+    if (!pane) return;
+    const on = force == null ? !pane.classList.contains('term-full') : !!force;
+    pane.classList.toggle('term-full', on);
+    document.documentElement.classList.toggle('term-locked', on);
+    if (!on) {
+      pane.style.top = '';
+      pane.style.height = '';
+      const screen = document.getElementById('term-screen');
+      if (screen) screen.style.height = '';
+    }
+    const btn = document.getElementById('term-full');
+    if (btn) {
+      btn.textContent = on ? 'Exit' : 'Full screen';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (!pane.hasAttribute('hidden')) termLayout();
   }
   function termStatus(text) {
     if (termNote === text) return;
@@ -887,7 +1071,7 @@ $(function () {
     if (termBox) termBox.reset();
     termStatus('Waiting for the agent…');
     api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows), user: user, pw: bytesB64(pass), host: host, port: String(port) }).done(() => {
-      if (termBox) termBox.focus();
+      focusTerm();
     }).fail(xhr => {
       termLive = false;
       let msg = 'Could not open the shell';
@@ -898,6 +1082,9 @@ $(function () {
   }
   function closeTerm() {
     termLive = false;
+    termHoldStop();
+    clearLatch();
+    termFull(false);
     if (termTimer) { clearInterval(termTimer); termTimer = 0; }
     if (cfg.id) api({ action: 'term_close', id: cfg.id });
     if (termBox) { termBox.dispose(); termBox = null; termFit = null; }
@@ -911,7 +1098,7 @@ $(function () {
         const dark = document.documentElement.getAttribute('data-theme') !== 'light';
         termBox = new window.Terminal({
           cursorBlink: true,
-          fontSize: window.innerWidth < 820 ? 13 : 14,
+          fontSize: window.innerWidth < 820 ? 16 : 14,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
           theme: {
             background: dark ? '#16142a' : '#fbfbff',
@@ -927,14 +1114,21 @@ $(function () {
         termFit.fit();
         termBox.onData(data => {
           if (!termLive || !cfg.id) return;
-          api({ action: 'term_in', id: cfg.id, b: bytesB64(data) }, { quiet: true });
+          termSend(termApplyLatch(data));
         });
         termBox.onResize(size => {
           if (!cfg.id) return;
           api({ action: 'term_size', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }, { quiet: true });
         });
-        window.addEventListener('resize', () => { if (termFit && !$('#pane-term').attr('hidden')) termSize(); });
-        setTimeout(() => { if (termFit) termSize(); }, 60);
+        if (!termLayoutBound) {
+          termLayoutBound = true;
+          window.addEventListener('resize', termLayoutSoon);
+          if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', termLayoutSoon);
+            window.visualViewport.addEventListener('scroll', termLayoutSoon);
+          }
+        }
+        setTimeout(termLayout, 60);
       }
     }).catch(() => {
       $('#term-status').text('Could not load the terminal');
@@ -987,7 +1181,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2></div><div class="termbar"><input id="term-user" type="text" dir="ltr" autocomplete="username" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><input id="term-host" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" dir="ltr" placeholder="Port" value="22"><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn termfull" type="button" id="term-full" aria-pressed="false">Full screen</button></div><div class="termbar"><input id="term-user" type="text" dir="ltr" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><input id="term-host" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" inputmode="numeric" dir="ltr" placeholder="Port" value="22"><button class="btn pri" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div><div class="termkeys" id="term-keys"><div class="termrow"><button type="button" data-k="esc">Esc</button><button type="button" data-k="tab">Tab</button><button type="button" data-k="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-k="alt" aria-pressed="false">Alt</button><button type="button" data-k="shift" aria-pressed="false">Shift</button><button type="button" data-k="intr">Ctrl+C</button><button type="button" data-k="bs" aria-label="Backspace">⌫</button><button type="button" data-k="enter">Enter</button></div><div class="termrow termnav"><div class="termpad"><button type="button" data-k="up" aria-label="Up">↑</button><button type="button" data-k="left" aria-label="Left">←</button><button type="button" data-k="down" aria-label="Down">↓</button><button type="button" data-k="right" aria-label="Right">→</button></div><button type="button" data-k="home">Home</button><button type="button" data-k="end">End</button><button type="button" data-k="pgup">PgUp</button><button type="button" data-k="pgdn">PgDn</button></div><div class="termrow termfn"><button type="button" data-k="f1">F1</button><button type="button" data-k="f2">F2</button><button type="button" data-k="f3">F3</button><button type="button" data-k="f4">F4</button><button type="button" data-k="f5">F5</button><button type="button" data-k="f6">F6</button><button type="button" data-k="f7">F7</button><button type="button" data-k="f8">F8</button><button type="button" data-k="f9">F9</button><button type="button" data-k="f10">F10</button><button type="button" data-k="f11">F11</button><button type="button" data-k="f12">F12</button></div></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -997,6 +1191,24 @@ $(function () {
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
       $('#term-connect').on('click', () => { ensureTerm().then(() => connectTerm()); });
       $('#term-close').on('click', () => closeTerm());
+      $('#term-full').on('click', () => termFull());
+      $('#term-keys').on('pointerdown', 'button', function (e) {
+        e.preventDefault();
+        const k = $(this).attr('data-k');
+        if (!k) return;
+        if (e.currentTarget.setPointerCapture) {
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        if (k === 'ctrl' || k === 'alt' || k === 'shift') {
+          termLatch[k] = !termLatch[k];
+          paintLatch();
+          focusTerm();
+          return;
+        }
+        termHoldStart(k);
+      });
+      $(document).on('pointerup pointercancel', termHoldStop);
+      $('#term-screen').on('pointerdown', () => focusTerm());
       const openTypedLog = () => askLog('tail', $('#log-path').val());
       $('#log-open').on('click', openTypedLog);
       $('#log-path').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openTypedLog(); } });
