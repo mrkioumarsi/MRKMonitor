@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.41
+AGENT_VER=1.1.42
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -149,7 +149,8 @@ load_watch() {
   local raw bit
   WATCH_NAMES=""
   [ -f /var/lib/mrkmonitor/body.out ] || return 0
-  raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
+  IFS= read -r -d '' raw < /var/lib/mrkmonitor/body.out || true
+  raw=${raw//[$' \t\r\n']/}
   case "$raw" in
     *'"w":['*) ;;
     *) return 0 ;;
@@ -165,13 +166,11 @@ load_watch() {
   done
   unset IFS
 }
-sample_watch() {
-  local name args=() n=0 line id="" cpu_ns="" mem_b="" cg="" usec=""
-  local cpu mem prev den p10 cores sep
-  SVC_USE='['
-  sep=''
-  load_watch
-  [ -n "$WATCH_NAMES" ] || { SVC_USE='[]'; return; }
+declare -A SVC_CG
+SVC_CG_AT=-999
+SVC_CG_KEY=""
+refresh_cg() {
+  local name args=() n=0 line id="" cg=""
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     n=$((n + 1))
@@ -180,25 +179,79 @@ sample_watch() {
   done <<EOF
 $WATCH_NAMES
 EOF
-  [ ${#args[@]} -gt 0 ] || { SVC_USE='[]'; return; }
+  [ ${#args[@]} -gt 0 ] || return 0
+  id=""
+  cg=""
+  flush_cg() {
+    [ -n "$id" ] || return 0
+    case "$cg" in
+      ""|/) SVC_CG[$id]="" ;;
+      *) SVC_CG[$id]=$cg ;;
+    esac
+    id=""
+    cg=""
+  }
+  while IFS= read -r line; do
+    case "$line" in
+      "") flush_cg ;;
+      Id=*.service)
+        if [ -n "$id" ] && [ "$id" != "${line#Id=}" ]; then
+          flush_cg
+        fi
+        id=${line#Id=}
+        ;;
+      ControlGroup=/*) cg=${line#ControlGroup=} ;;
+      ControlGroup=*)
+        cg=${line#ControlGroup=}
+        case "$cg" in
+          ""|/) cg="" ;;
+          /*) ;;
+          *) cg="/$cg" ;;
+        esac
+        ;;
+    esac
+  done < <(systemctl show "${args[@]}" -p Id -p ControlGroup --no-pager 2>/dev/null || true)
+  flush_cg
+}
+sample_watch() {
+  local name key n=0 cg="" line cpu_ns="" mem_b=""
+  local cpu mem prev den p10 cores sep
+  SVC_USE='['
+  sep=''
+  load_watch
+  [ -n "$WATCH_NAMES" ] || { SVC_USE='[]'; return; }
+  key=${WATCH_NAMES//$'\n'/}
+  if [ "$key" != "$SVC_CG_KEY" ] || [ $((SECONDS - SVC_CG_AT)) -ge 30 ]; then
+    refresh_cg
+    SVC_CG_KEY=$key
+    SVC_CG_AT=$SECONDS
+  fi
   cores=$CORES
   [ "$cores" -ge 1 ] 2>/dev/null || cores=1
-  flush_one() {
-    [ -n "$id" ] || return 0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    n=$((n + 1))
+    [ "$n" -gt 40 ] && break
     cpu=-1
     mem=-1
-    case "$cg" in ""|/) cg="" ;; esac
-    if [ -z "$cpu_ns" ] && [ -n "$cg" ] && [ -f "/sys/fs/cgroup$cg/cpu.stat" ]; then
-      usec=$(awk '/^usage_usec /{print $2; exit}' "/sys/fs/cgroup$cg/cpu.stat" 2>/dev/null || true)
-      case "$usec" in ''|*[!0-9]*) ;; *) cpu_ns=$((usec * 1000)) ;; esac
+    cpu_ns=""
+    mem_b=""
+    cg=${SVC_CG[$name]:-}
+    if [ -n "$cg" ] && [ -r "/sys/fs/cgroup$cg/cpu.stat" ]; then
+      while IFS= read -r line; do
+        case "$line" in
+          usage_usec\ *) cpu_ns=${line#usage_usec }; break ;;
+        esac
+      done < "/sys/fs/cgroup$cg/cpu.stat"
+      case "$cpu_ns" in ''|*[!0-9]*) cpu_ns="" ;; *) cpu_ns=$((cpu_ns * 1000)) ;; esac
     fi
-    if [ -z "$mem_b" ] && [ -n "$cg" ] && [ -f "/sys/fs/cgroup$cg/memory.current" ]; then
-      mem_b=$(cat "/sys/fs/cgroup$cg/memory.current" 2>/dev/null || true)
+    if [ -n "$cg" ] && [ -r "/sys/fs/cgroup$cg/memory.current" ]; then
+      IFS= read -r mem_b < "/sys/fs/cgroup$cg/memory.current" || mem_b=""
     fi
     case "$cpu_ns" in
       ''|*[!0-9]*) ;;
       *)
-        prev=${SVC_PREV[$id]:-0}
+        prev=${SVC_PREV[$name]:-0}
         if [ "$prev" -gt 0 ] && [ "$cpu_ns" -ge "$prev" ]; then
           den=$((1000000 * INTERVAL * cores))
           [ "$den" -ge 1 ] || den=1
@@ -207,7 +260,7 @@ EOF
           [ "$p10" -lt 0 ] && p10=0
           cpu="$((p10 / 10)).$((p10 % 10))"
         fi
-        SVC_PREV[$id]=$cpu_ns
+        SVC_PREV[$name]=$cpu_ns
         ;;
     esac
     case "$mem_b" in
@@ -223,38 +276,11 @@ EOF
         fi
         ;;
     esac
-    SVC_USE="$SVC_USE$sep{\"n\":\"$id\",\"c\":$cpu,\"m\":$mem}"
+    SVC_USE="$SVC_USE$sep{\"n\":\"$name\",\"c\":$cpu,\"m\":$mem}"
     sep=','
-    id=""
-    cpu_ns=""
-    mem_b=""
-    cg=""
-  }
-  while IFS= read -r line; do
-    case "$line" in
-      "")
-        flush_one
-        ;;
-      Id=*.service)
-        if [ -n "$id" ] && [ "$id" != "${line#Id=}" ]; then
-          flush_one
-        fi
-        id=${line#Id=}
-        ;;
-      CPUUsageNSec=[0-9]*) cpu_ns=${line#CPUUsageNSec=} ;;
-      MemoryCurrent=[0-9]*) mem_b=${line#MemoryCurrent=} ;;
-      ControlGroup=/*) cg=${line#ControlGroup=} ;;
-      ControlGroup=*)
-        cg=${line#ControlGroup=}
-        case "$cg" in
-          ""|/) cg="" ;;
-          /*) ;;
-          *) cg="/$cg" ;;
-        esac
-        ;;
-    esac
-  done < <(systemctl show "${args[@]}" -p Id -p CPUUsageNSec -p MemoryCurrent -p ControlGroup --no-pager 2>/dev/null || true)
-  flush_one
+  done <<EOF
+$WATCH_NAMES
+EOF
   SVC_USE="$SVC_USE]"
 }
 DISK_N=0
@@ -301,55 +327,47 @@ OS_FAMILY=$(
       ;;
   esac
 )
-nic_names() {
-  local def b d seen
+declare -A PREV_RX PREV_TX NIC_MBPS NIC_KIND NIC_UP
+NIC_IDS=()
+NIC_SCAN=-999
+scan_nics() {
+  local def b d seen speed oper car up kind
+  NIC_IDS=()
   def=$(ip -o route show default 2>/dev/null | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }' || true)
   def=$(printf '%s' "$def" | tr -cd 'A-Za-z0-9_.:-' | cut -c1-40)
   seen=' '
   if [ -n "$def" ] && [ "$def" != "lo" ] && [ -d "/sys/class/net/$def" ]; then
-    printf '%s\n' "$def"
+    NIC_IDS+=("$def")
     seen=" $def "
   fi
   for d in /sys/class/net/*; do
     [ -e "$d" ] || continue
     b=${d##*/}
     [ "$b" = "lo" ] && continue
-    case "$b" in
-      veth*) continue ;;
-    esac
-    case "$seen" in
-      *" $b "*) continue ;;
-    esac
-    printf '%s\n' "$b"
+    case "$b" in veth*) continue ;; esac
+    case "$seen" in *" $b "*) continue ;; esac
+    NIC_IDS+=("$b")
     seen="$seen$b "
+    [ ${#NIC_IDS[@]} -ge 8 ] && break
   done
+  for b in "${NIC_IDS[@]}"; do
+    IFS= read -r speed < "/sys/class/net/$b/speed" || speed=0
+    case "$speed" in ''|*[!0-9-]*) speed=0 ;; esac
+    if ! [ "$speed" -ge 1 ] 2>/dev/null; then speed=0; fi
+    IFS= read -r oper < "/sys/class/net/$b/operstate" || oper=down
+    IFS= read -r car < "/sys/class/net/$b/carrier" || car=0
+    up=0
+    [ "$oper" = "up" ] || [ "$car" = "1" ] && up=1
+    kind=Ethernet
+    if [ -d "/sys/class/net/$b/wireless" ] || [ -e "/sys/class/net/$b/phy80211" ]; then
+      kind=Wi-Fi
+    fi
+    NIC_MBPS[$b]=$speed
+    NIC_KIND[$b]=$kind
+    NIC_UP[$b]=$up
+  done
+  NIC_SCAN=$SECONDS
 }
-nic_one() {
-  local nic="$1" rx tx speed up kind oper car
-  rx=$(cat "/sys/class/net/$nic/statistics/rx_bytes" 2>/dev/null || printf '0')
-  tx=$(cat "/sys/class/net/$nic/statistics/tx_bytes" 2>/dev/null || printf '0')
-  speed=$(cat "/sys/class/net/$nic/speed" 2>/dev/null || printf '0')
-  case "$speed" in
-    ''|*[!0-9-]*) speed=0 ;;
-  esac
-  if ! [ "$speed" -ge 1 ] 2>/dev/null; then speed=0; fi
-  oper=$(cat "/sys/class/net/$nic/operstate" 2>/dev/null || printf 'down')
-  car=$(cat "/sys/class/net/$nic/carrier" 2>/dev/null || printf '0')
-  up=0
-  [ "$oper" = "up" ] || [ "$car" = "1" ] && up=1
-  kind=Ethernet
-  if [ -d "/sys/class/net/$nic/wireless" ] || [ -e "/sys/class/net/$nic/phy80211" ]; then
-    kind=Wi-Fi
-  fi
-  printf '%s %s %s %s %s\n' "$rx" "$tx" "$speed" "$up" "$kind"
-}
-declare -A PREV_RX PREV_TX
-while IFS= read -r nic; do
-  [ -n "$nic" ] || continue
-  read -r rx tx _ _ _ < <(nic_one "$nic")
-  PREV_RX[$nic]=$(num "$rx")
-  PREV_TX[$nic]=$(num "$tx")
-done < <(nic_names)
 read -r _ T1 I1 _ < <(sample 0 0)
 while true; do
   sleep "$INTERVAL"
@@ -359,7 +377,7 @@ while true; do
   if [ "$DISK_N" -le 0 ]; then
     read -r DT DU < <(df -P -B1 / 2>/dev/null | awk 'NR==2{print $2,$3}')
     DT=$(num "${DT:-0}"); DU=$(num "${DU:-0}")
-    DISK_N=3
+    DISK_N=15
   else
     DISK_N=$((DISK_N - 1))
   fi
@@ -372,26 +390,37 @@ while true; do
   NET_NAME=none
   NET_KIND=Ethernet
   NET_UP=0
-  while IFS= read -r nic; do
+  if [ $((SECONDS - NIC_SCAN)) -ge 30 ]; then
+    scan_nics
+  fi
+  for nic in "${NIC_IDS[@]}"; do
     [ -n "$nic" ] || continue
     NCOUNT=$((NCOUNT + 1))
     [ "$NCOUNT" -gt 8 ] && break
-    read -r NRX NTX NET_MBPS_ONE NET_UP_ONE NET_KIND_ONE < <(nic_one "$nic")
+    IFS= read -r NRX < "/sys/class/net/$nic/statistics/rx_bytes" || NRX=0
+    IFS= read -r NTX < "/sys/class/net/$nic/statistics/tx_bytes" || NTX=0
     NRX=$(num "$NRX"); NTX=$(num "$NTX")
-    case "$NET_MBPS_ONE" in ''|*[!0-9]*) NET_MBPS_ONE=0 ;; esac
+    NET_MBPS_ONE=${NIC_MBPS[$nic]:-0}
+    NET_KIND_ONE=${NIC_KIND[$nic]:-Ethernet}
+    NET_UP_ONE=${NIC_UP[$nic]:-0}
     case "$NET_KIND_ONE" in Ethernet|Wi-Fi) ;; *) NET_KIND_ONE=Ethernet ;; esac
     [ "$NET_UP_ONE" = "1" ] || NET_UP_ONE=0
-    set +u
-    PRX=${PREV_RX[$nic]:-$NRX}
-    PTX=${PREV_TX[$nic]:-$NTX}
-    set -u
-    dr=$((NRX - PRX)); dx=$((NTX - PTX))
-    [ "$dr" -lt 0 ] && dr=0
-    [ "$dx" -lt 0 ] && dx=0
+    if [ -z "${PREV_RX[$nic]+x}" ]; then
+      PREV_RX[$nic]=$NRX
+      PREV_TX[$nic]=$NTX
+      dr=0
+      dx=0
+    else
+      PRX=${PREV_RX[$nic]}
+      PTX=${PREV_TX[$nic]}
+      dr=$((NRX - PRX)); dx=$((NTX - PTX))
+      [ "$dr" -lt 0 ] && dr=0
+      [ "$dx" -lt 0 ] && dx=0
+      PREV_RX[$nic]=$NRX
+      PREV_TX[$nic]=$NTX
+    fi
     RR=$((dr / INTERVAL))
     TT=$((dx / INTERVAL))
-    PREV_RX[$nic]=$NRX
-    PREV_TX[$nic]=$NTX
     if [ "$NCOUNT" -eq 1 ]; then
       NET_RX=$RR
       NET_TX=$TT
@@ -402,7 +431,7 @@ while true; do
     fi
     NICS_JSON="$NICS_JSON$NSEP{\"name\":\"$nic\",\"kind\":\"$NET_KIND_ONE\",\"rx\":$RR,\"tx\":$TT,\"mbps\":$NET_MBPS_ONE,\"up\":$NET_UP_ONE}"
     NSEP=','
-  done < <(nic_names)
+  done
   NICS_JSON="$NICS_JSON]"
   send_svc=0
   if [ $((SECONDS - svc_at)) -ge 60 ]; then

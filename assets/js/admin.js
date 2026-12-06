@@ -703,21 +703,19 @@ $(function () {
   function paintAgent(s) {
     const $v = $('#agent-ver');
     if (!$v.length) return;
-    $v.empty().append(document.createTextNode('Version '), $('<b>').text((s.agent_ver || '').trim() || '—'));
+    $v.text((s.agent_ver || '').trim() || '—');
   }
   function paintMon(s) {
     if (!$('#mon').length) return;
     const on = monHold == null ? s.mon !== 0 : monHold === 1;
+    const age = s.last_seen ? (Date.now() / 1000 - s.last_seen) : 9999;
     $('#mon').prop('checked', on);
-    const $st = $('#mon-state').empty();
-    if (on) {
-      $st.removeClass('stop').text('Monitoring');
-      const age = s.last_seen ? (Date.now() / 1000 - s.last_seen) : 9999;
-      $('#mon-note').text(s.status === 'stopped' ? (age > 20 ? 'The agent process is stopped. Run the start command on the server.' : 'Waiting for the agent to resume.') : 'Live readings are on.');
-    } else {
-      $st.addClass('stop').append($('<i class="fa-solid fa-stop" aria-hidden="true">'), document.createTextNode(' Monitoring stopped'));
-      $('#mon-note').text('Live readings are paused. The agent stays installed.');
-    }
+    $('#moncard').toggleClass('off', !on);
+    $('#mon-ico').attr('class', on ? 'fa-solid fa-signal' : 'fa-solid fa-stop');
+    $('#mon-state').text(on ? 'On' : 'Off');
+    if (!on) $('#mon-note').text('Live readings are paused. The agent stays installed.');
+    else if (s.status === 'stopped') $('#mon-note').text(age > 20 ? 'The agent process is stopped. Run the start command on the server.' : 'Waiting for the agent to resume.');
+    else $('#mon-note').text('Live readings are on.');
   }
   function paintServer(s) {
     current = s;
@@ -732,11 +730,11 @@ $(function () {
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
-        + '<article class="glass pad part tabpane" id="pane-agent" hidden><h2>Agent</h2><p class="agentver" id="agent-ver"></p><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
+        + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
         + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="monrow"><div class="moncopy"><b id="mon-state">Monitoring</b><p id="mon-note"></p></div><label class="sw monsw"><input type="checkbox" id="mon"><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
+        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="moncard" id="moncard"><span class="monico"><i class="fa-solid fa-signal" id="mon-ico"></i></span><div class="moncopy"><b id="mon-state">On</b><p id="mon-note">Live readings are on.</p></div><label class="sw monsw"><input type="checkbox" id="mon" checked><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
       $('#svc-manage').on('click', () => {
         svcManage = !svcManage;
@@ -1145,8 +1143,25 @@ $(function () {
   });
 
   let addWatch = 0;
+  let addNav = 0;
   function stopAddWatch() {
     if (addWatch) { clearInterval(addWatch); addWatch = 0; }
+    if (addNav) { clearTimeout(addNav); addNav = 0; }
+  }
+  function watchNew(id) {
+    stopAddWatch();
+    addWatch = setInterval(() => {
+      if (!$('body').hasClass('add-open') || $('#add-sheet').data('newid') !== id) { stopAddWatch(); return; }
+      api({ action: 'detail', id: id }, { quiet: true }).done(s => {
+        if (!s || !s.last_seen || s.status === 'pending') return;
+        stopAddWatch();
+        $('#add-wait').text('Monitoring connection is established.');
+        addNav = setTimeout(() => {
+          addNav = 0;
+          if ($('body').hasClass('add-open') && $('#add-sheet').data('newid') === id) location.href = 'server.php?id=' + id;
+        }, 1200);
+      });
+    }, 2000);
   }
   function closeAdd() {
     $('body').removeClass('add-open');
@@ -1173,9 +1188,34 @@ $(function () {
       const $f = $(this);
       $f.find('[type=submit]').prop('disabled', true);
       api($f.serialize() + '&action=add').done(r => {
-        location.href = 'server.php?id=' + r.id;
+        const cmd = installCmd(r.base, r.key);
+        $sheet.data('newid', r.id);
+        $sheet.empty().append(
+          $('<h2>').text('Add server'),
+          $('<p class="muted" id="add-wait">').text('Waiting for the first report'),
+          $('<span class="ops-k">').text('Install'),
+          $('<code class="sel">').text(cmd),
+          $('<button class="btn" type="button" id="add-copy">').text('Copy'),
+          $('<div class="btns">').append(
+            $('<button class="btn" type="button" id="add-go">').text('Open server'),
+            $('<button class="btn" type="button" id="add-hide">').text('Hide')
+          )
+        );
+        watchNew(r.id);
       }).fail(() => { $f.find('[type=submit]').prop('disabled', false); });
     });
+    $sheet.on('click', '#add-copy', function () {
+      const $btn = $(this);
+      copyText($btn.siblings('code').text());
+      $btn.text('Copied');
+      clearTimeout($btn.data('tt'));
+      $btn.data('tt', setTimeout(() => $btn.text('Copy'), 1600));
+    });
+    $sheet.on('click', '#add-go', () => {
+      const id = $sheet.data('newid');
+      if (id) location.href = 'server.php?id=' + id;
+    });
+    $sheet.on('click', '#add-hide', closeAdd);
     $('body').append($back, $sheet);
   }
   function addBox() {
