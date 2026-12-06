@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.55
+AGENT_VER=1.1.56
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -167,7 +167,9 @@ term_start() {
   command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 || return 1
   term_stop
   cat > "$py" <<'PY'
-import os, sys, pty, select, struct, fcntl, termios, signal, base64
+import sys
+sys.path[:] = [p for p in sys.path if p not in ("", "/var/lib/mrkmonitor")]
+import os, pty, select, struct, fcntl, termios, signal, base64
 ctrl_path, out_path = sys.argv[1], sys.argv[2]
 auth_path = "/var/lib/mrkmonitor/term.auth"
 lines = open(auth_path, "r").read().split("\n")
@@ -180,13 +182,24 @@ if pid == 0:
         host = lines[2].strip() if len(lines) > 2 else ""
         port = lines[3].strip() if len(lines) > 3 else "22"
         ssh = "/usr/bin/ssh" if os.path.exists("/usr/bin/ssh") else "/bin/ssh"
+        pw = base64.b64decode(lines[1].strip()).decode("utf-8", "replace")
+        ask = "/var/lib/mrkmonitor/sshask.sh"
+        with open(ask, "w") as fh:
+            fh.write("#!/bin/sh\nprintf '%s\\n' \"$MRK_SSH_PW\"\n")
+        os.chmod(ask, 0o700)
         os.environ["TERM"] = "xterm-256color"
+        os.environ["MRK_SSH_PW"] = pw
+        os.environ["SSH_ASKPASS"] = ask
+        os.environ["SSH_ASKPASS_REQUIRE"] = "force"
+        os.environ["DISPLAY"] = "mrk:0"
         os.execv(ssh, [
             ssh, "-tt",
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "UserKnownHostsFile=/var/lib/mrkmonitor/known_hosts",
             "-o", "PreferredAuthentications=password,keyboard-interactive",
             "-o", "PubkeyAuthentication=no",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "IdentityFile=/dev/null",
             "-o", "NumberOfPasswordPrompts=1",
             "-o", "ConnectTimeout=12",
             "-p", port,
@@ -223,13 +236,8 @@ while True:
         if not data:
             break
         out.write(data)
-        if not sent_pw and password:
-            low = data.lower()
-            if b"password:" in low:
-                os.write(fd, password)
-                sent_pw = True
-            elif b"continue connecting" in low or b"yes/no" in low:
-                os.write(fd, b"yes\n")
+        if (not sent_pw) and (b"continue connecting" in data.lower() or b"yes/no" in data.lower()):
+            os.write(fd, b"yes\n")
     if ctrl in ready:
         line = ctrl.readline()
         if line == "":

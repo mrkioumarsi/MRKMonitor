@@ -843,11 +843,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=61';
+      css.href = 'assets/vendor/xterm.css?v=62';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=61').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=61'));
+    return loadScript('assets/vendor/xterm.js?v=62').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=62'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
@@ -884,6 +884,7 @@ $(function () {
     }
     const size = termSize();
     termLive = true;
+    if (termBox) termBox.reset();
     termStatus('Waiting for the agent…');
     api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows), user: user, pw: bytesB64(pass), host: host, port: String(port) }).done(() => {
       if (termBox) termBox.focus();
