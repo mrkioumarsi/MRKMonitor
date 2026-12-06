@@ -231,6 +231,7 @@ function ensure_schema(): void
     mrk_add_col('servers', 'sort_order', 'ALTER TABLE servers ADD sort_order INT NOT NULL DEFAULT 0');
     mrk_add_col('servers', 'services', 'ALTER TABLE servers ADD services MEDIUMTEXT NULL');
     mrk_add_col('servers', 'svc_watch', 'ALTER TABLE servers ADD svc_watch MEDIUMTEXT NULL');
+    mrk_add_col('servers', 'svc_use', 'ALTER TABLE servers ADD svc_use MEDIUMTEXT NULL');
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
     mrk_add_col('metrics', 'net_rx', 'ALTER TABLE metrics ADD net_rx BIGINT NOT NULL DEFAULT 0');
     mrk_add_col('metrics', 'net_tx', 'ALTER TABLE metrics ADD net_tx BIGINT NOT NULL DEFAULT 0');

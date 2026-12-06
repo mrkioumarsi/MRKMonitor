@@ -137,6 +137,9 @@ if ($a === 'detail') {
         $decodedWatch = json_decode((string) $watchRaw, true);
         $row['watch'] = is_array($decodedWatch) ? array_values($decodedWatch) : null;
     }
+    $useRaw = (string) ($sv['svc_use'] ?? '');
+    $decodedUse = $useRaw !== '' ? json_decode($useRaw, true) : [];
+    $row['svc'] = is_array($decodedUse) ? $decodedUse : [];
     if ($row['status'] === 'off' || $row['status'] === 'stopped') {
         foreach ($points as $i => $p) {
             $points[$i]['cpu'] = 0;

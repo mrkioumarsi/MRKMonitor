@@ -406,6 +406,8 @@ $(function () {
   let viewGen = 0;
   let svcManage = false;
   let svcSig = '';
+  let svcPickSig = '';
+  let svcDrag = null;
   let watchHold = null;
   let watchReq = 0;
   let srvTab = 'svc';
@@ -538,7 +540,7 @@ $(function () {
     $('#trendhair').css({ left: (rect.left - host.left) + best.x }).addClass('on');
   }
   function paintUptime(s) {
-    const $u = $('#m-up').removeClass('bad warn mut').removeData('base');
+    const $u = $('#m-up').removeClass('bad warn mut ok').removeData('base');
     const $seen = $('#m-seen');
     if (s.status === 'down') {
       $u.addClass('bad').data('st', 'down').text('Unreachable');
@@ -560,8 +562,8 @@ $(function () {
       $seen.text('No report yet');
       return;
     }
-    $u.data({ base: s.m.uptime, seen: s.last_seen, st: 'online' }).text(uptime(s.m.uptime, s.last_seen));
-    $seen.text('Last report ' + ago(s.last_seen));
+    $u.addClass('ok').data({ base: s.m.uptime, seen: s.last_seen, st: 'online' }).text(uptime(s.m.uptime, s.last_seen));
+    $seen.text(s.last_seen ? 'Last report ' + ago(s.last_seen) : '');
   }
   function sameList(a, b) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
@@ -581,8 +583,7 @@ $(function () {
   }
   function paintCmds() {
     const key = ($('#skey').text() || '').trim();
-    const lines = agentCmdBase.slice();
-    lines.splice(2, 0, 'sudo mrkmonitor --newkey ' + key);
+    const lines = ['sudo mrkmonitor --newkey ' + key].concat(agentCmdBase);
     const $box = $('#ocmds');
     if ($box.children().length !== lines.length) {
       $box.empty();
@@ -611,36 +612,85 @@ $(function () {
       if (current) paintSvc(current);
     });
   }
+  function pctShort(v) {
+    if (v == null || v < 0 || v === '') return '—';
+    const n = Math.round(+v * 10) / 10;
+    return (n >= 10 ? String(Math.round(n)) : String(n).replace(/\.0$/, '')) + '%';
+  }
+  function watchNow() {
+    if (watchHold) return watchHold;
+    return current && Array.isArray(current.watch) ? current.watch : [];
+  }
+  function rowOrder() {
+    const visible = $('#svc .svcrow').map(function () { return $(this).attr('data-unit'); }).get();
+    const rest = watchNow().filter(n => visible.indexOf(n) < 0);
+    return visible.concat(rest);
+  }
   function paintSvc(s) {
     const blank = s.status === 'down' || s.status === 'pending' || !s.m;
     const failed = blank ? [] : (s.failed || []);
     const services = blank ? [] : (s.services || []);
     const serverWatch = Array.isArray(s.watch) ? s.watch : [];
     if (watchHold && sameList(watchHold, serverWatch)) watchHold = null;
-    const watch = watchHold ? watchHold : (Array.isArray(s.watch) ? s.watch : null);
-    const shownS = watch ? services.filter(x => watch.indexOf(x) >= 0) : services;
-    const shownF = watch ? failed.filter(x => watch.indexOf(x) >= 0) : failed;
-    $('#m-svc-n').text(String(shownS.length));
-    $('#m-fail').text(String(shownF.length));
-    $('#svc').html(shownF.map(x => '<span class="f">' + esc(x) + '</span>').join('') + shownS.map(x => '<span>' + esc(x) + '</span>').join(''));
-    const note = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : (shownS.length || shownF.length ? '' : (services.length || failed.length ? 'No services selected' : 'No services reported')));
+    const watch = watchHold ? watchHold : serverWatch;
+    const use = {};
+    if (s.status === 'online' && s.m) (s.svc || []).forEach(row => { if (row && row.name) use[row.name] = row; });
+    const rows = [];
+    watch.forEach(name => {
+      if (services.indexOf(name) >= 0) rows.push({ name: name, state: 'up', cpu: use[name] ? use[name].cpu : -1, mem: use[name] ? use[name].mem : -1 });
+      else if (failed.indexOf(name) >= 0) rows.push({ name: name, state: 'down', cpu: -1, mem: -1 });
+    });
+    const shownS = rows.filter(r => r.state === 'up').length;
+    const shownF = rows.filter(r => r.state === 'down').length;
+    $('#m-svc-n').text(String(shownS));
+    $('#m-fail').text(String(shownF));
+    let note = '';
+    if (s.status === 'down') note = 'Unreachable';
+    else if (!s.m) note = 'Waiting for the first report';
+    else if (!rows.length) note = (services.length || failed.length) ? 'No service selected for monitoring. Use Manage to turn services on.' : 'No services reported';
     $('#svc-empty').text(note);
+    const sig = rows.map(r => r.state + ' ' + r.name).join('\n');
+    if (!svcDrag && sig !== svcSig) {
+      svcSig = sig;
+      const $list = $('#svc').empty();
+      rows.forEach(r => {
+        const $meta = $('<span class="meta">');
+        if (r.state === 'up') {
+          $meta.append($('<b class="up">').text('Up'), document.createTextNode(' '), $('<em>').text('CPU'), document.createTextNode(' '), $('<b class="cpu">').text(pctShort(r.cpu)), document.createTextNode(' '), $('<em>').text('RAM'), document.createTextNode(' '), $('<b class="mem">').text(pctShort(r.mem)));
+        } else {
+          $meta.append($('<b class="down">').text('Down'));
+        }
+        $list.append($('<div class="svcrow">').attr('data-unit', r.name).append(
+          $('<button class="sgrip" type="button" aria-label="Reorder">').html('<i class="fa-solid fa-ellipsis-vertical"></i>'),
+          $('<b class="nm">').text(r.name),
+          $meta
+        ));
+      });
+    } else if (sig === svcSig) {
+      rows.forEach(r => {
+        if (r.state !== 'up') return;
+        const $row = $('#svc .svcrow').filter(function () { return $(this).attr('data-unit') === r.name; });
+        $row.find('.cpu').text(pctShort(r.cpu));
+        $row.find('.mem').text(pctShort(r.mem));
+      });
+    }
     const all = [];
     failed.forEach(x => { if (all.indexOf(x) < 0) all.push(x); });
     services.forEach(x => { if (all.indexOf(x) < 0) all.push(x); });
-    const sig = (svcManage ? '1' : '0') + '\0' + failed.join('\n') + '\0' + services.join('\n') + '\0' + (watch ? watch.join('\n') : '*');
-    if (sig !== svcSig) {
-      svcSig = sig;
+    const pickSig = (svcManage ? '1' : '0') + '\0' + all.join('\n') + '\0' + watch.join('\n');
+    if (pickSig !== svcPickSig) {
+      svcPickSig = pickSig;
       const $box = $('#svc-pick').empty();
       if (!all.length) {
         const pickNote = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : 'No services reported');
         $box.append($('<p class="muted">').text(pickNote));
       }
       all.forEach(name => {
-        const on = !watch || watch.indexOf(name) >= 0;
-        $box.append($('<label class="sw svcsw">').toggleClass('fail', failed.indexOf(name) >= 0).append(
-          $('<input type="checkbox">').prop('checked', on).attr('data-unit', name),
-          $('<i>'),
+        $box.append($('<div class="pickrow">').toggleClass('fail', failed.indexOf(name) >= 0).append(
+          $('<label class="sw svcsw">').append(
+            $('<input type="checkbox">').prop('checked', watch.indexOf(name) >= 0).attr('data-unit', name),
+            $('<i>')
+          ),
           $('<span>').text(name)
         ));
       });
@@ -654,7 +704,7 @@ $(function () {
     const y = window.scrollY;
     if (!$('#srv').length) {
       $('#main').html('<article class="glass pad" id="srv"><div id="sbody"></div></article>'
-        + '<article class="glass pad part"><h2>Uptime</h2><p class="upbig" id="m-up">—</p><p class="muted" id="m-seen"></p></article>'
+        + '<article class="glass pad part"><div class="uphead"><h2>Uptime</h2><span id="m-seen"></span></div><p class="upbig" id="m-up">—</p></article>'
         + '<div class="tabs" id="tabs" role="tablist">'
         + '<button type="button" class="on" data-tab="svc" role="tab" aria-selected="true">Services</button>'
         + '<button type="button" data-tab="term" role="tab" aria-selected="false">Terminal</button>'
@@ -663,10 +713,10 @@ $(function () {
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><h2>Agent</h2><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds.</p>'
-        + '<span class="ops-k">Install</span><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
-        + '<span class="ops-k">API key</span><div class="copyline"><code class="sel" id="skey"></code><button class="btn" type="button" id="kcopy"><i class="fa-solid fa-copy"></i> Copy</button><button class="btn" type="button" id="rekey">New key</button></div>'
+        + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
+        + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
+        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
       $('#svc-manage').on('click', () => {
         svcManage = !svcManage;
@@ -678,8 +728,14 @@ $(function () {
         $('#svc-pick input').each(function () { if (this.checked) names.push($(this).attr('data-unit')); });
         saveWatch(names);
       });
-      $('#icopy').on('click', () => copyText($('#icmd').text()));
-      $('#kcopy').on('click', () => copyText($('#skey').text()));
+      const copiedBtn = ($btn, label, text) => {
+        copyText(text);
+        $btn.text('Copied');
+        clearTimeout($btn.data('tt'));
+        $btn.data('tt', setTimeout(() => $btn.text(label), 1600));
+      };
+      $('#icopy').on('click', function () { copiedBtn($(this), 'Copy', $('#icmd').text()); });
+      $('#kcopy').on('click', function () { copiedBtn($(this), 'Copy', $('#skey').text()); });
       $('#rekey').on('click', () => {
         const run = code => api({ action: 'rekey', id: cfg.id, code: code || '' }).done(r => {
           viewGen++;
@@ -796,6 +852,48 @@ $(function () {
     $(document).on('change', '#range', function () { histRange = this.value; loadHist(true); });
     $(document).on('pointermove', '#trend', showTrendTip);
     $(document).on('pointerleave', '#trend', hideTrendTip);
+    function placeSvc(y, row) {
+      const parent = row.parentNode;
+      const others = [...parent.querySelectorAll('.svcrow')].filter(el => el !== row);
+      let closest = null;
+      let best = Infinity;
+      others.forEach(el => {
+        const r = el.getBoundingClientRect();
+        const d = Math.abs(y - (r.top + r.height / 2));
+        if (d < best) { best = d; closest = el; }
+      });
+      if (!closest) return;
+      const r = closest.getBoundingClientRect();
+      parent.insertBefore(row, y > r.top + r.height / 2 ? closest.nextElementSibling : closest);
+    }
+    function endSvcDrag(e) {
+      if (!svcDrag || e.pointerId !== svcDrag.id) return;
+      const moved = svcDrag.moved;
+      svcDrag.row.classList.remove('hold');
+      document.body.classList.remove('sorting');
+      svcDrag = null;
+      if (moved) saveWatch(rowOrder());
+    }
+    document.addEventListener('pointerdown', function (e) {
+      const grip = e.target.closest && e.target.closest('.sgrip');
+      if (!grip || (e.button && e.button !== 0)) return;
+      const row = grip.closest('.svcrow');
+      if (!row) return;
+      e.preventDefault();
+      try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+      svcDrag = { id: e.pointerId, row: row, y: e.clientY, moved: false };
+      watchHold = rowOrder();
+      document.body.classList.add('sorting');
+      row.classList.add('hold');
+    }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!svcDrag || e.pointerId !== svcDrag.id) return;
+      e.preventDefault();
+      if (Math.abs(e.clientY - svcDrag.y) > 4) svcDrag.moved = true;
+      if (svcDrag.moved) placeSvc(e.clientY, svcDrag.row);
+    }, { passive: false });
+    document.addEventListener('pointerup', endSvcDrag);
+    document.addEventListener('pointercancel', endSvcDrag);
     load();
     loadHist();
     setInterval(load, 2000);

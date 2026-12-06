@@ -269,17 +269,27 @@ html[data-theme=dark] canvas.trend { border: 0 }
 .tabhead .btn { min-height: 34px; padding: 0 12px; font-size: .85rem; font-weight: 700 }
 #svc-manage.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--ac), var(--ac2)) }
 .partlead { margin: -2px 0 12px; color: var(--mut); font-size: .9rem }
+.uphead { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0 0 10px }
+.uphead h2 { margin: 0; flex: none }
+#m-seen { margin: 0; color: var(--mut); font-size: .85rem; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.upbig.ok { color: var(--good) }
+.opsbtn { margin-top: 8px }
+#icopy.opsbtn { width: 100% }
+.ops-btns { display: flex; gap: 8px }
+.ops-btns .opsbtn { flex: 1 1 0; min-width: 0; margin-top: 8px }
 #svc-pick { display: none; max-height: 420px; overflow: auto }
 #svc-pick.on { display: block }
-#svc-pick .svcsw { margin: 0; padding: 8px 2px; border-bottom: 1px solid var(--bd) }
-#svc-pick .svcsw span { flex: 1; min-width: 0; font-size: .92rem; font-weight: 600; direction: ltr; text-align: start; overflow-wrap: anywhere }
-#svc-pick .svcsw.fail span { color: var(--bad) }
+#svc-pick .pickrow { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--bd) }
+#svc-pick .svcsw { width: 44px; height: 44px; margin: 0; flex: none; display: grid; place-items: center }
+#svc-pick .svcsw input { width: 44px; height: 44px; top: 0 }
+#svc-pick .pickrow > span { flex: 1; min-width: 0; font-size: .92rem; font-weight: 600; direction: ltr; text-align: start; overflow-wrap: anywhere }
+#svc-pick .pickrow.fail > span { color: var(--bad) }
 #pane-manage .danger { margin-top: 0; padding-top: 0; border-top: 0 }
 .upbig { margin: 0; font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em }
 .upbig.bad { color: var(--bad) }
 .upbig.warn { color: var(--warn) }
 .upbig.mut { color: var(--mut) }
-#m-seen { margin: 6px 0 0 }
+#m-seen { margin: 0 }
 .svc-n { margin: 0 0 10px; color: var(--mut); font-size: .85rem }
 .svc-n b { color: var(--tx) }
 #svc-empty:empty { display: none }
@@ -309,9 +319,21 @@ html[data-theme=dark] .back-desk {
 
 canvas.spark { width: 100%; height: 120px; background: var(--bg1); border-radius: 14px; margin-bottom: 8px }
 
-.svc { display: flex; flex-wrap: wrap; gap: 6px; direction: ltr; max-height: 160px; overflow: auto }
-.svc span { background: var(--bg1); border: 1px solid var(--bd); padding: 2px 8px; border-radius: 8px; font-size: 11px }
-.svc span.f { border-color: var(--bad); color: var(--bad) }
+.svc { display: flex; flex-direction: column; gap: 6px; direction: ltr }
+.svcrow { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 8px; border: 1px solid var(--bd); border-radius: 12px; background: var(--bg1) }
+.svcrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem }
+.svcrow .meta { flex: none; white-space: nowrap; font-size: 12px; font-weight: 700 }
+.svcrow .meta em { font-style: normal; color: var(--mut); font-weight: 600; margin-inline-start: 6px }
+.svcrow .up { color: var(--good) }
+.svcrow .down { color: var(--bad) }
+.sgrip { flex: none; width: 28px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--mut); cursor: grab; touch-action: none; user-select: none }
+body.sorting .sgrip { cursor: grabbing }
+.svcrow.hold { opacity: .72; outline: 2px solid var(--ac) }
+@media (max-width: 820px) {
+    .svcrow { gap: 6px; padding: 0 6px }
+    .svcrow .meta { font-size: 11px }
+    .svcrow .nm { font-size: .8rem }
+}
 
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px }
 .empty { color: var(--mut); text-align: center; padding: 28px 8px }

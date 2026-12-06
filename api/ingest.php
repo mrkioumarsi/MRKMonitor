@@ -148,6 +148,29 @@ $services = $hasSvc ? array_values(array_filter(array_map('strval', is_array($d[
 $failed = $hasSvc ? array_values(array_filter(array_map('strval', is_array($d['failed'] ?? null) ? $d['failed'] : []), $unit)) : [];
 $services = array_slice($services, 0, 400);
 $failed = array_slice($failed, 0, 100);
+$hasUse = array_key_exists('svc', $d);
+$use = [];
+if ($hasUse && is_array($d['svc'])) {
+    foreach ($d['svc'] as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $n = (string) ($row['name'] ?? '');
+        if (!$unit($n)) {
+            continue;
+        }
+        $cpuV = isset($row['cpu']) ? (float) $row['cpu'] : -1;
+        $memV = isset($row['mem']) ? (float) $row['mem'] : -1;
+        $use[] = [
+            'name' => $n,
+            'cpu' => $cpuV < 0 ? -1 : round(max(0, min(100, $cpuV)), 1),
+            'mem' => $memV < 0 ? -1 : round(max(0, min(100, $memV)), 1),
+        ];
+        if (count($use) >= 80) {
+            break;
+        }
+    }
+}
 $svcN = $hasSvc ? count($services) : (int) $num($d['svc_running'] ?? 0, 0, 400);
 $failN = $hasSvc ? count($failed) : (int) $num($d['svc_failed'] ?? 0, 0, 100);
 try {
@@ -180,6 +203,10 @@ if ($hasSvc) {
     $sql .= ', services = ?, failed = ?';
     $args[] = json_encode($services, JSON_UNESCAPED_UNICODE);
     $args[] = json_encode($failed, JSON_UNESCAPED_UNICODE);
+}
+if ($hasUse) {
+    $sql .= ', svc_use = ?';
+    $args[] = json_encode($use, JSON_UNESCAPED_UNICODE);
 }
 $sql .= ' WHERE id = ?';
 $args[] = $sid;
