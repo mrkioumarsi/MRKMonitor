@@ -451,7 +451,12 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
         if ($cols > 300) $cols = 300;
         if ($rows < 2) $rows = 24;
         if ($rows > 80) $rows = 80;
-        term_state_mutate($id, function (array $state) use ($cols, $rows): array {
+        $user = (string) ($_POST['user'] ?? '');
+        $pw = base64_decode((string) ($_POST['pw'] ?? ''), true);
+        if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !is_string($pw) || $pw === '' || strlen($pw) > 200) {
+            out(['error' => 'Enter the Linux user and password'], 400);
+        }
+        term_state_mutate($id, function (array $state) use ($cols, $rows, $user, $pw): array {
             $state['on'] = 1;
             $state['dead'] = 0;
             $state['beat'] = 0;
@@ -459,6 +464,8 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
             $state['rows'] = $rows;
             $state['out'] = '';
             $state['inq'] = [];
+            $state['user'] = $user;
+            $state['pw'] = base64_encode($pw);
             return ['state' => $state, 'extra' => []];
         });
         out(['ok' => 1]);
@@ -467,6 +474,7 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
         term_state_mutate($id, function (array $state): array {
             $state['on'] = 0;
             $state['inq'] = [];
+            $state['pw'] = '';
             return ['state' => $state, 'extra' => []];
         });
         out(['ok' => 1]);

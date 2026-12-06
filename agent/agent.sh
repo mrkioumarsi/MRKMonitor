@@ -174,7 +174,39 @@ if pid == 0:
     os.environ["TERM"] = "xterm-256color"
     os.chdir("/root" if os.path.isdir("/root") else "/")
     shell = "/bin/bash" if os.path.exists("/bin/bash") else "/usr/bin/bash"
-    os.execv(shell, [shell, "--noprofile", "--norc", "-i"])
+    auth_path = "/var/lib/mrkmonitor/term.auth"
+    try:
+        raw_auth = open(auth_path, "r").read().split("\n", 1)
+        os.unlink(auth_path)
+        import pwd, spwd, ctypes, ctypes.util
+        user = raw_auth[0].strip()
+        password = raw_auth[1] if len(raw_auth) > 1 else ""
+        password = password[:-1] if password.endswith("\n") else password
+        pw = pwd.getpwnam(user)
+        shadow = spwd.getspnam(user).sp_pwdp
+        libname = ctypes.util.find_library("crypt") or "libcrypt.so.1"
+        libc = ctypes.CDLL(libname)
+        libc.crypt.restype = ctypes.c_char_p
+        got = libc.crypt(password.encode(), shadow.encode())
+        if not got or got.decode() != shadow:
+            os.write(1, b"Login incorrect\r\n")
+            os._exit(1)
+        os.environ["HOME"] = pw.pw_dir
+        os.environ["USER"] = pw.pw_name
+        os.environ["LOGNAME"] = pw.pw_name
+        os.environ["SHELL"] = pw.pw_shell or "/bin/bash"
+        os.environ["TERM"] = "xterm-256color"
+        os.chdir(pw.pw_dir or "/")
+        os.initgroups(pw.pw_name, pw.pw_gid)
+        os.setgid(pw.pw_gid)
+        os.setuid(pw.pw_uid)
+        shell = pw.pw_shell or "/bin/bash"
+        os.execv(shell, [shell, "-l"])
+    except SystemExit:
+        raise
+    except Exception as exc:
+        os.write(1, ("Login failed: %s\r\n" % exc).encode())
+        os._exit(1)
 out = open(out_path, "ab", buffering=0)
 ctrl = open(ctrl_path, "r", buffering=1)
 def resize(cols, rows):
@@ -254,9 +286,34 @@ term_start_script() {
   return 0
 }
 term_live() {
-  local raw tout sz off=0 cols=0 rows=0 inb iid body n
+  local raw tout sz off=0 cols=0 rows=0 inb iid body n user pw pwplain
   local url="$BASE/api/term.php"
-  if ! term_start && ! term_start_script; then
+  while true; do
+    term_nonce
+    post "{\"event\":\"term\",\"n\":$TERM_N}" /var/lib/mrkmonitor/term.body "$url" || { sleep 0.2; continue; }
+    raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/term.body)
+    case "$raw" in
+      *'"on":1'*) ;;
+      *) return 0 ;;
+    esac
+    user=${raw#*\"user\":\"}
+    pw=${raw#*\"pw\":\"}
+    if [ "$user" != "$raw" ] && [ "$pw" != "$raw" ]; then
+      user=${user%%\"*}
+      pw=${pw%%\"*}
+      pwplain=$(printf '%s' "$pw" | base64 -d 2>/dev/null || true)
+      if [ -n "$user" ] && [ -n "$pwplain" ]; then
+        umask 077
+        printf '%s\n' "$user" > /var/lib/mrkmonitor/term.auth
+        printf '%s\n' "$pwplain" >> /var/lib/mrkmonitor/term.auth
+        chmod 600 /var/lib/mrkmonitor/term.auth
+        unset pwplain pw
+        break
+      fi
+    fi
+    sleep 0.1
+  done
+  if ! term_start; then
     tout=$(base64 /var/lib/mrkmonitor/term.out 2>/dev/null | tr -d '\n')
     term_nonce
     body="{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1"
@@ -289,7 +346,7 @@ term_live() {
     body="{\"event\":\"term\",\"n\":$TERM_N"
     if [ -n "$tout" ]; then body="$body,\"tout\":\"$tout\""; fi
     if [ "$TERM_IID" -gt 0 ]; then body="$body,\"tack\":$TERM_IID"; fi
-    body="$body}"
+    body="$body,\"got\":1}"
     if post "$body" /var/lib/mrkmonitor/term.body "$url"; then
       off=$sz
       raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/term.body)
@@ -324,7 +381,7 @@ term_live() {
         printf 'R %s %s\n' "$cols" "$rows" >&7
       fi
     fi
-    sleep 0.2
+    sleep 0.05
   done
 }
 apply_reply() {

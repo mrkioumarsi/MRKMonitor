@@ -65,9 +65,13 @@ $pack = term_state_mutate($id, function (array $state) use ($d, $nonce, $now): a
     }
     $state['seq'] = $nonce;
     $state['beat'] = $now;
+    if (!empty($d['got'])) {
+        $state['pw'] = '';
+    }
     if (!empty($d['dead'])) {
         $state['on'] = 0;
         $state['dead'] = 1;
+        $state['pw'] = '';
     }
     $tack = (int) ($d['tack'] ?? 0);
     $inq = is_array($state['inq'] ?? null) ? $state['inq'] : [];
@@ -107,6 +111,8 @@ $pack = term_state_mutate($id, function (array $state) use ($d, $nonce, $now): a
         'rows' => (int) ($state['rows'] ?? 24),
         'in' => $rawIn === '' ? '' : base64_encode($rawIn),
         'iid' => $iid,
+        'user' => (string) ($state['user'] ?? ''),
+        'pw' => (string) ($state['pw'] ?? ''),
     ]];
 });
 if (!empty($pack['missing'])) {
@@ -125,5 +131,9 @@ $reply = [
 ];
 if (($pack['in'] ?? '') !== '') {
     $reply['in'] = $pack['in'];
+}
+if (($pack['user'] ?? '') !== '' && ($pack['pw'] ?? '') !== '') {
+    $reply['user'] = $pack['user'];
+    $reply['pw'] = $pack['pw'];
 }
 out($reply);
