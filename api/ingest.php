@@ -9,7 +9,7 @@ header('Content-Type: application/json; charset=utf-8');
 function out(array $d, int $code = 200): void
 {
     http_response_code($code);
-    echo json_encode($d, JSON_UNESCAPED_UNICODE);
+    echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
@@ -60,7 +60,78 @@ function agent_reply(array $sv, array $d, int $mon): void
     if ($want !== '' && version_compare($have, $want, '<')) {
         $reply['u'] = 1;
     }
+    $state = json_decode((string) ($sv['log_state'] ?? ''), true);
+    $job = is_array($state) ? ($state['job'] ?? null) : null;
+    if (is_array($job) && !empty($job['id']) && (($job['op'] ?? '') === 'list' || ($job['op'] ?? '') === 'tail')) {
+        $lg = ['id' => (int) $job['id'], 'op' => (string) $job['op']];
+        if ($lg['op'] === 'tail') {
+            $lg['p'] = (string) ($job['path'] ?? '');
+            $lg['n'] = (int) ($job['n'] ?? 50);
+        }
+        $reply['lg'] = $lg;
+    }
     out($reply);
+}
+
+function accept_log(array $sv, array $d): array
+{
+    if (!isset($d['log']) || !is_array($d['log'])) {
+        return $sv;
+    }
+    $state = json_decode((string) ($sv['log_state'] ?? ''), true);
+    if (!is_array($state)) {
+        $state = [];
+    }
+    $job = $state['job'] ?? null;
+    $lid = (int) ($d['log']['id'] ?? 0);
+    if (!is_array($job) || $lid < 1 || $lid !== (int) ($job['id'] ?? 0)) {
+        return $sv;
+    }
+    $op = (string) ($job['op'] ?? '');
+    $done = ['id' => $lid, 'op' => $op];
+    if ($op === 'list') {
+        $files = [];
+        foreach ((array) ($d['log']['files'] ?? []) as $p) {
+            $p = (string) $p;
+            if (log_path_ok($p)) {
+                $files[] = $p;
+            }
+            if (count($files) >= 80) {
+                break;
+            }
+        }
+        $done['files'] = $files;
+    } elseif ($op === 'tail') {
+        $n = (int) ($job['n'] ?? 50);
+        if ($n < 1) {
+            $n = 1;
+        }
+        if ($n > 500) {
+            $n = 500;
+        }
+        $lines = [];
+        foreach ((array) ($d['log']['lines'] ?? []) as $line) {
+            $lines[] = substr(str_replace(["\r", "\n"], '', (string) $line), 0, 500);
+            if (count($lines) >= $n) {
+                break;
+            }
+        }
+        $done['path'] = (string) ($job['path'] ?? '');
+        $done['n'] = $n;
+        $done['lines'] = $lines;
+        $err = substr(trim((string) ($d['log']['err'] ?? '')), 0, 160);
+        if ($err !== '') {
+            $done['err'] = $err;
+        }
+    } else {
+        return $sv;
+    }
+    $state['done'] = $done;
+    unset($state['job']);
+    $json = json_encode($state, JSON_UNESCAPED_UNICODE);
+    db()->prepare('UPDATE servers SET log_state = ? WHERE id = ?')->execute([$json, (int) $sv['id']]);
+    $sv['log_state'] = $json;
+    return $sv;
 }
 
 function save_seen(int $id, array $d, int $now, int $ts, ?string $power): void
@@ -126,13 +197,17 @@ if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {
     out(['error' => 'bad signature'], 403);
 }
 
-$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch, mon FROM servers WHERE api_key = ?');
+$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch, mon, log_state FROM servers WHERE api_key = ?');
 $st->execute([$key]);
 $sv = $st->fetch();
 if (!$sv) {
     out(['error' => 'invalid key'], 403);
 }
 $mon = (int) ($sv['mon'] ?? 1) === 0 ? 0 : 1;
+try {
+    $sv = accept_log($sv, $d);
+} catch (Throwable $e) {
+}
 if ($ts <= (int) $sv['ingest_ts']) {
     out(['error' => 'stale report'], 409);
 }

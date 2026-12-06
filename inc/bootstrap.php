@@ -234,6 +234,7 @@ function ensure_schema(): void
     mrk_add_col('servers', 'svc_use', 'ALTER TABLE servers ADD svc_use MEDIUMTEXT NULL');
     mrk_add_col('servers', 'mon', 'ALTER TABLE servers ADD mon TINYINT(1) NOT NULL DEFAULT 1');
     mrk_add_col('servers', 'agent_ver', "ALTER TABLE servers ADD agent_ver VARCHAR(16) NOT NULL DEFAULT ''");
+    mrk_add_col('servers', 'log_state', 'ALTER TABLE servers ADD log_state MEDIUMTEXT NULL');
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
     mrk_add_col('metrics', 'net_rx', 'ALTER TABLE metrics ADD net_rx BIGINT NOT NULL DEFAULT 0');
     mrk_add_col('metrics', 'net_tx', 'ALTER TABLE metrics ADD net_tx BIGINT NOT NULL DEFAULT 0');
@@ -528,6 +529,14 @@ function visit_stats(): array
         'month' => $month,
         'days' => $days,
     ];
+}
+
+function log_path_ok(string $p): bool
+{
+    return strlen($p) <= 240
+        && str_starts_with($p, '/')
+        && !str_contains($p, '..')
+        && (bool) preg_match('#^/[A-Za-z0-9_./@+-]+$#', $p);
 }
 
 function watch_health(array $s): string

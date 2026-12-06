@@ -140,6 +140,9 @@ if ($a === 'detail') {
     $useRaw = (string) ($sv['svc_use'] ?? '');
     $decodedUse = $useRaw !== '' ? json_decode($useRaw, true) : [];
     $row['svc'] = is_array($decodedUse) ? $decodedUse : [];
+    $logState = json_decode((string) ($sv['log_state'] ?? ''), true);
+    $row['log'] = is_array($logState) && is_array($logState['done'] ?? null) ? $logState['done'] : null;
+    $row['log_wait'] = is_array($logState) && is_array($logState['job'] ?? null) ? (int) $logState['job']['id'] : 0;
     if ($row['status'] === 'off' || $row['status'] === 'stopped') {
         foreach ($points as $i => $p) {
             $points[$i]['cpu'] = 0;
@@ -391,6 +394,44 @@ if ($a === 'monitor') {
         $db->prepare('UPDATE servers SET mon = 0, power = ? WHERE id = ?')->execute(['stop', $id]);
     }
     out(['ok' => 1, 'mon' => $on]);
+}
+
+if ($a === 'log') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $st = $db->prepare('SELECT id, log_state FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    $sv = $st->fetch();
+    if (!$sv) {
+        out(['error' => 'Not found'], 404);
+    }
+    $op = (string) ($_POST['op'] ?? '');
+    if ($op !== 'list' && $op !== 'tail') {
+        out(['error' => 'Invalid request'], 400);
+    }
+    $n = (int) ($_POST['n'] ?? 50);
+    if ($n < 1) {
+        $n = 1;
+    }
+    if ($n > 500) {
+        $n = 500;
+    }
+    $path = (string) ($_POST['path'] ?? '');
+    if ($op === 'tail' && !log_path_ok($path)) {
+        out(['error' => 'Enter a log file path'], 400);
+    }
+    $state = json_decode((string) ($sv['log_state'] ?? ''), true);
+    if (!is_array($state)) {
+        $state = [];
+    }
+    $jobId = random_int(1, 2147483646);
+    $state['job'] = $op === 'list'
+        ? ['id' => $jobId, 'op' => 'list']
+        : ['id' => $jobId, 'op' => 'tail', 'path' => $path, 'n' => $n];
+    $db->prepare('UPDATE servers SET log_state = ? WHERE id = ?')->execute([
+        json_encode($state, JSON_UNESCAPED_UNICODE),
+        $id,
+    ]);
+    out(['ok' => 1, 'id' => $jobId]);
 }
 
 if ($a === 'watch') {

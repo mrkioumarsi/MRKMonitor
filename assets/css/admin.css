@@ -280,10 +280,22 @@ html[data-theme=dark] canvas.trend { border: 0 }
 #icopy.opsbtn { width: 100%; margin-top: 6px }
 .ops-btns { display: flex; gap: 8px }
 .ops-btns .opsbtn { flex: 1 1 0; min-width: 0; margin-top: 8px }
-#svc-pick { display: none; max-height: 420px; overflow: auto }
+#svc-pick { display: none }
 #svc-pick.on { display: block }
-#svc-pick #svc-find { margin: 0 0 8px }
+#svc-pick #svc-find { display: block; margin: 0 0 8px; outline-offset: 0 }
+#svc-pick #svc-find:focus { outline: 2px solid var(--ac); outline-offset: 0 }
+#svc-pick .picklist { max-height: 380px; overflow: auto }
 #svc-pick .pickrow.gone { display: none }
+.logtop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px }
+.logtop .logpath { flex: 1 1 180px; min-width: 0; margin: 0 }
+.loglines { display: flex; align-items: center; gap: 6px; color: var(--mut); font-size: .82rem; font-weight: 700 }
+.loglines input { width: 72px; margin: 0; flex: none }
+.logtop .btn { flex: none; margin: 0 }
+.logfiles { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin: 0 0 10px }
+.logf { display: block; width: 100%; text-align: start; direction: ltr; border: 1px solid var(--bd); background: var(--bg1); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: .82rem; cursor: pointer; color: var(--tx) }
+.logf.on { border-color: var(--ac) }
+.logview { margin: 8px 0 0; max-height: 360px; overflow: auto; padding: 10px 12px; border-radius: 12px; background: var(--bg1); border: 1px solid var(--bd); font-size: 12px; line-height: 1.45; white-space: pre; direction: ltr; text-align: left }
+#log-status:empty { display: none }
 #svc-pick .pickrow { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--bd); direction: ltr }
 #svc-pick .svcsw { position: relative; width: 44px; height: 26px; margin: 0 0 0 auto; flex: 0 0 44px; display: block }
 #svc-pick .svcsw i { width: 44px; height: 26px }

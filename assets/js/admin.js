@@ -406,6 +406,12 @@ $(function () {
   let viewGen = 0;
   let svcManage = false;
   let svcFind = '';
+  let logAsked = false;
+  let logWait = 0;
+  let logFiles = [];
+  let logFileSig = null;
+  let logListed = false;
+  let logShown = 0;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -582,6 +588,10 @@ $(function () {
       if (this.id === 'pane-' + k) $(this).removeAttr('hidden');
       else $(this).attr('hidden', true);
     });
+    if (k === 'log' && !logAsked) {
+      logAsked = true;
+      askLog('list', '');
+    }
   }
   function paintCmds() {
     const key = ($('#skey').text() || '').trim();
@@ -689,8 +699,9 @@ $(function () {
       } else {
         $box.append($('<input id="svc-find" type="search" placeholder="Search services" dir="ltr" autocomplete="off">').val(svcFind));
       }
+      const $list = $('<div class="picklist">');
       all.forEach(name => {
-        $box.append($('<div class="pickrow">').toggleClass('fail', failed.indexOf(name) >= 0).append(
+        $list.append($('<div class="pickrow">').toggleClass('fail', failed.indexOf(name) >= 0).append(
           $('<span class="pickname">').text(name),
           $('<label class="sw svcsw">').append(
             $('<input type="checkbox">').prop('checked', watch.indexOf(name) >= 0).attr('data-unit', name),
@@ -698,6 +709,7 @@ $(function () {
           )
         ));
       });
+      if (all.length) $box.append($list);
       filterSvc();
     }
     $('#svc-manage').text(svcManage ? 'Done' : 'Manage').toggleClass('on', svcManage);
@@ -719,6 +731,60 @@ $(function () {
     } else if ($none.length) {
       $none.attr('hidden', true);
     }
+  }
+  function logLines() {
+    let n = parseInt($('#log-n').val(), 10);
+    if (!n || n < 1) n = 50;
+    if (n > 500) n = 500;
+    return n;
+  }
+  function askLog(op, path) {
+    if (!cfg.id) return;
+    path = (path || '').trim();
+    if (op === 'tail' && !path) {
+      $('#log-status').text('Enter a log file path.');
+      return;
+    }
+    $('#log-status').text('Waiting for the agent…');
+    api({ action: 'log', id: cfg.id, op: op, path: path, n: String(logLines()) }).done(r => {
+      logWait = r.id || 0;
+    }).fail(xhr => {
+      logWait = 0;
+      let msg = 'Could not request the log';
+      try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
+      $('#log-status').text(msg);
+    });
+  }
+  function paintLog(s) {
+    if (!$('#log-files').length) return;
+    const done = s.log && typeof s.log === 'object' ? s.log : null;
+    if (logWait && done && done.id === logWait) logWait = 0;
+    if (done && done.op === 'list' && Array.isArray(done.files)) {
+      logFiles = done.files.slice();
+      logListed = true;
+    }
+    const sig = logFiles.join('\n');
+    if (logListed && sig !== logFileSig) {
+      logFileSig = sig;
+      const $files = $('#log-files').empty();
+      if (!logFiles.length) $files.append($('<p class="muted">').text('No log files reported'));
+      logFiles.forEach(p => {
+        $files.append($('<button type="button" class="logf">').attr('data-path', p).toggleClass('on', done && done.op === 'tail' && done.path === p).text(p));
+      });
+    } else {
+      $('#log-files .logf').each(function () {
+        $(this).toggleClass('on', !!(done && done.op === 'tail' && done.path === $(this).attr('data-path')));
+      });
+    }
+    if (done && done.op === 'tail' && done.id !== logShown) {
+      logShown = done.id;
+      const $view = $('#log-view');
+      if (done.err) $view.text(done.err);
+      else $view.text((done.lines || []).length ? done.lines.join('\n') : '(empty)');
+      $view.prop('hidden', false);
+    }
+    if (logWait) $('#log-status').text('Waiting for the agent…');
+    else if ($('#log-status').text() === 'Waiting for the agent…') $('#log-status').text('');
   }
   function paintAgent(s) {
     const $v = $('#agent-ver');
@@ -747,16 +813,27 @@ $(function () {
         + '<div class="tabs" id="tabs" role="tablist">'
         + '<button type="button" class="on" data-tab="svc" role="tab" aria-selected="true">Services</button>'
         + '<button type="button" data-tab="term" role="tab" aria-selected="false">Terminal</button>'
+        + '<button type="button" data-tab="log" role="tab" aria-selected="false">Logs</button>'
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
+        + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logtop"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><pre class="logview" id="log-view" hidden></pre></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
         + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="moncard" id="moncard"><span class="monico"><i class="fa-solid fa-signal" id="mon-ico"></i></span><div class="moncopy"><b id="mon-state">On</b><p id="mon-note">Live readings are on.</p></div><label class="sw monsw"><input type="checkbox" id="mon" checked><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
+      const openTypedLog = () => askLog('tail', $('#log-path').val());
+      $('#log-open').on('click', openTypedLog);
+      $('#log-path').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openTypedLog(); } });
+      $('#log-refresh').on('click', () => askLog('list', ''));
+      $('#log-files').on('click', '.logf', function () {
+        const p = $(this).attr('data-path') || '';
+        $('#log-path').val(p);
+        askLog('tail', p);
+      });
       $('#svc-manage').on('click', () => {
         svcManage = !svcManage;
         svcSig = '';
@@ -766,9 +843,9 @@ $(function () {
         svcFind = this.value;
         filterSvc();
       });
-      $('#svc-pick').on('change', 'input', function () {
+      $('#svc-pick').on('change', 'input[type=checkbox]', function () {
         const names = [];
-        $('#svc-pick input').each(function () { if (this.checked) names.push($(this).attr('data-unit')); });
+        $('#svc-pick input[type=checkbox]').each(function () { if (this.checked) names.push($(this).attr('data-unit')); });
         saveWatch(names);
       });
       const copiedBtn = ($btn, label, text) => {
@@ -825,6 +902,7 @@ $(function () {
     paintCmds();
     paintAgent(s);
     paintMon(s);
+    paintLog(s);
     showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');

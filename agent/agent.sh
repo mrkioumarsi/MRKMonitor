@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.42
+AGENT_VER=1.1.46
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -56,6 +56,83 @@ self_update() {
   systemd-run --unit=mrkmonitor-selfupdate --description="MRKMonitor update" /usr/local/bin/mrkmonitor --update >/var/lib/mrkmonitor/update.log 2>&1 || return 0
   exit 0
 }
+LOG_BODY=""
+LOG_DONE=0
+json_esc() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\t'/\\t}
+  s=${s//$'\r'/}
+  printf '%s' "$s"
+}
+take_log() {
+  local raw id op p n f line esc sep count
+  [ -f /var/lib/mrkmonitor/body.out ] || return 0
+  IFS= read -r -d '' raw < /var/lib/mrkmonitor/body.out || true
+  case "$raw" in
+    *'"lg":'*) ;;
+    *) return 0 ;;
+  esac
+  id=${raw#*\"id\":}
+  id=${id%%[^0-9]*}
+  [ -n "$id" ] || return 0
+  [ "$id" = "$LOG_DONE" ] && return 0
+  op=${raw#*\"op\":\"}
+  op=${op%%\"*}
+  case "$op" in
+    list|tail) ;;
+    *) return 0 ;;
+  esac
+  LOG_DONE=$id
+  if [ "$op" = "list" ]; then
+    sep=""
+    count=0
+    LOG_BODY="{\"id\":$id,\"op\":\"list\",\"files\":["
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case "$f" in
+        *\"*|*'..'*) continue ;;
+      esac
+      count=$((count + 1))
+      [ "$count" -gt 80 ] && break
+      esc=$(json_esc "$f")
+      LOG_BODY="$LOG_BODY$sep\"$esc\""
+      sep=','
+    done < <(find /var/log -maxdepth 2 -type f \( -name '*.log' -o -name 'syslog' -o -name 'messages' -o -name 'secure' \) 2>/dev/null | sort)
+    LOG_BODY="$LOG_BODY]}"
+    return 0
+  fi
+  p=${raw#*\"p\":\"}
+  p=${p%%\"*}
+  n=${raw#*\"n\":}
+  n=${n%%[^0-9]*}
+  case "$n" in
+    ''|*[!0-9]*) n=50 ;;
+  esac
+  [ "$n" -lt 1 ] && n=1
+  [ "$n" -gt 500 ] && n=500
+  case "$p" in
+    /*) ;;
+    *) LOG_BODY="{\"id\":$id,\"op\":\"tail\",\"err\":\"Bad path\",\"lines\":[]}"; return 0 ;;
+  esac
+  case "$p" in
+    *..*) LOG_BODY="{\"id\":$id,\"op\":\"tail\",\"err\":\"Bad path\",\"lines\":[]}"; return 0 ;;
+  esac
+  if [ ! -f "$p" ] || [ ! -r "$p" ]; then
+    LOG_BODY="{\"id\":$id,\"op\":\"tail\",\"err\":\"File not found\",\"lines\":[]}"
+    return 0
+  fi
+  sep=""
+  LOG_BODY="{\"id\":$id,\"op\":\"tail\",\"lines\":["
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\000-\010\013-\037')
+    esc=$(json_esc "$line")
+    LOG_BODY="$LOG_BODY$sep\"$esc\""
+    sep=','
+  done < <(tail -n "$n" -- "$p" 2>/dev/null || true)
+  LOG_BODY="$LOG_BODY]}"
+}
 apply_reply() {
   local raw
   [ -f /var/lib/mrkmonitor/body.out ] || return 0
@@ -63,19 +140,27 @@ apply_reply() {
   case "$raw" in
     *'"u":1'*) self_update ;;
   esac
+  take_log
   case "$raw" in
     *'"m":0'*) quiet_loop ;;
   esac
 }
 quiet_loop() {
-  local raw
+  local raw body
   while true; do
     sleep "$INTERVAL"
-    post "{\"event\":\"hold\",\"av\":\"$AGENT_VER\"}" >/dev/null || continue
+    body="{\"event\":\"hold\",\"av\":\"$AGENT_VER\""
+    if [ -n "$LOG_BODY" ]; then
+      body="$body,\"log\":$LOG_BODY"
+    fi
+    body="$body}"
+    post "$body" >/dev/null || continue
+    LOG_BODY=""
     raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
     case "$raw" in
       *'"u":1'*) self_update ;;
     esac
+    take_log
     case "$raw" in
       *'"m":0'*) ;;
       *) return 0 ;;
@@ -445,8 +530,12 @@ while true; do
   if [ "$send_svc" -eq 1 ]; then
     JSON="$JSON,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"services\":$SVC,\"failed\":$FAIL"
   fi
+  if [ -n "$LOG_BODY" ]; then
+    JSON="$JSON,\"log\":$LOG_BODY"
+  fi
   JSON="$JSON}"
   if post "$JSON" >/dev/null; then
+    LOG_BODY=""
     apply_reply
   fi
 done
