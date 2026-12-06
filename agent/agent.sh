@@ -5,6 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
+AGENT_VER=1.1.41
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -42,6 +43,44 @@ post() {
   fi
   note "fail http ${code}"
   return 1
+}
+self_update() {
+  local stamp=/var/lib/mrkmonitor/updating now age
+  now=$(date +%s)
+  if [ -f "$stamp" ]; then
+    age=$(stat -c %Y "$stamp" 2>/dev/null || echo 0)
+    [ $((now - age)) -lt 600 ] && return 0
+  fi
+  printf '%s\n' "$now" > "$stamp"
+  systemctl reset-failed mrkmonitor-selfupdate >/dev/null 2>&1 || true
+  systemd-run --unit=mrkmonitor-selfupdate --description="MRKMonitor update" /usr/local/bin/mrkmonitor --update >/var/lib/mrkmonitor/update.log 2>&1 || return 0
+  exit 0
+}
+apply_reply() {
+  local raw
+  [ -f /var/lib/mrkmonitor/body.out ] || return 0
+  raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
+  case "$raw" in
+    *'"u":1'*) self_update ;;
+  esac
+  case "$raw" in
+    *'"m":0'*) quiet_loop ;;
+  esac
+}
+quiet_loop() {
+  local raw
+  while true; do
+    sleep "$INTERVAL"
+    post "{\"event\":\"hold\",\"av\":\"$AGENT_VER\"}" >/dev/null || continue
+    raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
+    case "$raw" in
+      *'"u":1'*) self_update ;;
+    esac
+    case "$raw" in
+      *'"m":0'*) ;;
+      *) return 0 ;;
+    esac
+  done
 }
 
 sample() {
@@ -148,6 +187,7 @@ EOF
     [ -n "$id" ] || return 0
     cpu=-1
     mem=-1
+    case "$cg" in ""|/) cg="" ;; esac
     if [ -z "$cpu_ns" ] && [ -n "$cg" ] && [ -f "/sys/fs/cgroup$cg/cpu.stat" ]; then
       usec=$(awk '/^usage_usec /{print $2; exit}' "/sys/fs/cgroup$cg/cpu.stat" 2>/dev/null || true)
       case "$usec" in ''|*[!0-9]*) ;; *) cpu_ns=$((usec * 1000)) ;; esac
@@ -192,16 +232,26 @@ EOF
   }
   while IFS= read -r line; do
     case "$line" in
+      "")
+        flush_one
+        ;;
       Id=*.service)
-        [ -n "$id" ] && flush_one
+        if [ -n "$id" ] && [ "$id" != "${line#Id=}" ]; then
+          flush_one
+        fi
         id=${line#Id=}
-        cpu_ns=""
-        mem_b=""
-        cg=""
         ;;
       CPUUsageNSec=[0-9]*) cpu_ns=${line#CPUUsageNSec=} ;;
       MemoryCurrent=[0-9]*) mem_b=${line#MemoryCurrent=} ;;
       ControlGroup=/*) cg=${line#ControlGroup=} ;;
+      ControlGroup=*)
+        cg=${line#ControlGroup=}
+        case "$cg" in
+          ""|/) cg="" ;;
+          /*) ;;
+          *) cg="/$cg" ;;
+        esac
+        ;;
     esac
   done < <(systemctl show "${args[@]}" -p Id -p CPUUsageNSec -p MemoryCurrent -p ControlGroup --no-pager 2>/dev/null || true)
   flush_one
@@ -362,10 +412,12 @@ while true; do
     read -r _ T1 I1 _ < <(sample 0 0)
   fi
   sample_watch
-  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\",\"net_up\":$NET_UP,\"nics\":$NICS_JSON,\"svc\":$SVC_USE"
+  JSON="{\"live\":1,\"av\":\"$AGENT_VER\",\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\",\"net_up\":$NET_UP,\"nics\":$NICS_JSON,\"svc\":$SVC_USE"
   if [ "$send_svc" -eq 1 ]; then
     JSON="$JSON,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"services\":$SVC,\"failed\":$FAIL"
   fi
   JSON="$JSON}"
-  post "$JSON" >/dev/null || true
+  if post "$JSON" >/dev/null; then
+    apply_reply
+  fi
 done

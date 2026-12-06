@@ -232,6 +232,8 @@ function ensure_schema(): void
     mrk_add_col('servers', 'services', 'ALTER TABLE servers ADD services MEDIUMTEXT NULL');
     mrk_add_col('servers', 'svc_watch', 'ALTER TABLE servers ADD svc_watch MEDIUMTEXT NULL');
     mrk_add_col('servers', 'svc_use', 'ALTER TABLE servers ADD svc_use MEDIUMTEXT NULL');
+    mrk_add_col('servers', 'mon', 'ALTER TABLE servers ADD mon TINYINT(1) NOT NULL DEFAULT 1');
+    mrk_add_col('servers', 'agent_ver', "ALTER TABLE servers ADD agent_ver VARCHAR(16) NOT NULL DEFAULT ''");
     mrk_add_col('servers', 'failed', 'ALTER TABLE servers ADD failed TEXT NULL');
     mrk_add_col('metrics', 'net_rx', 'ALTER TABLE metrics ADD net_rx BIGINT NOT NULL DEFAULT 0');
     mrk_add_col('metrics', 'net_tx', 'ALTER TABLE metrics ADD net_tx BIGINT NOT NULL DEFAULT 0');
@@ -624,6 +626,8 @@ function server_public(array $s, ?array $m, bool $withKey = false): array
         'last_seen' => (int) $s['last_seen'],
         'status' => $status,
         'health' => $health,
+        'mon' => (int) ($s['mon'] ?? 1) === 0 ? 0 : 1,
+        'agent_ver' => (string) ($s['agent_ver'] ?? ''),
         'm' => null,
     ];
     if ($withKey) {

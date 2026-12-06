@@ -377,6 +377,22 @@ if ($a === 'interval') {
     out(['ok' => 1]);
 }
 
+if ($a === 'monitor') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $on = (string) ($_POST['on'] ?? '') === '1' ? 1 : 0;
+    $st = $db->prepare('SELECT id FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    if (!$st->fetch()) {
+        out(['error' => 'Not found'], 404);
+    }
+    if ($on === 1) {
+        $db->prepare('UPDATE servers SET mon = 1 WHERE id = ?')->execute([$id]);
+    } else {
+        $db->prepare('UPDATE servers SET mon = 0, power = ? WHERE id = ?')->execute(['stop', $id]);
+    }
+    out(['ok' => 1, 'mon' => $on]);
+}
+
 if ($a === 'watch') {
     $id = (int) ($_POST['id'] ?? 0);
     $st = $db->prepare('SELECT id FROM servers WHERE id = ?');

@@ -409,6 +409,7 @@ $(function () {
   let svcPickSig = '';
   let svcDrag = null;
   let watchHold = null;
+  let monHold = null;
   let watchReq = 0;
   let srvTab = 'svc';
   function syncInstall() {
@@ -687,17 +688,36 @@ $(function () {
       }
       all.forEach(name => {
         $box.append($('<div class="pickrow">').toggleClass('fail', failed.indexOf(name) >= 0).append(
+          $('<span class="pickname">').text(name),
           $('<label class="sw svcsw">').append(
             $('<input type="checkbox">').prop('checked', watch.indexOf(name) >= 0).attr('data-unit', name),
             $('<i>')
-          ),
-          $('<span class="pickname">').text(name)
+          )
         ));
       });
     }
     $('#svc-manage').text(svcManage ? 'Done' : 'Manage').toggleClass('on', svcManage);
     $('#svc, #svc-empty').toggle(!svcManage);
     $('#svc-pick').toggleClass('on', svcManage);
+  }
+  function paintAgent(s) {
+    const $v = $('#agent-ver');
+    if (!$v.length) return;
+    $v.empty().append(document.createTextNode('Version '), $('<b>').text((s.agent_ver || '').trim() || '—'));
+  }
+  function paintMon(s) {
+    if (!$('#mon').length) return;
+    const on = monHold == null ? s.mon !== 0 : monHold === 1;
+    $('#mon').prop('checked', on);
+    const $st = $('#mon-state').empty();
+    if (on) {
+      $st.removeClass('stop').text('Monitoring');
+      const age = s.last_seen ? (Date.now() / 1000 - s.last_seen) : 9999;
+      $('#mon-note').text(s.status === 'stopped' ? (age > 20 ? 'The agent process is stopped. Run the start command on the server.' : 'Waiting for the agent to resume.') : 'Live readings are on.');
+    } else {
+      $st.addClass('stop').append($('<i class="fa-solid fa-stop" aria-hidden="true">'), document.createTextNode(' Monitoring stopped'));
+      $('#mon-note').text('Live readings are paused. The agent stays installed.');
+    }
   }
   function paintServer(s) {
     current = s;
@@ -712,11 +732,11 @@ $(function () {
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
-        + '<article class="glass pad part tabpane" id="pane-agent" hidden><h2>Agent</h2><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds.</p>'
+        + '<article class="glass pad part tabpane" id="pane-agent" hidden><h2>Agent</h2><p class="agentver" id="agent-ver"></p><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
         + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
+        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="monrow"><div class="moncopy"><b id="mon-state">Monitoring</b><p id="mon-note"></p></div><label class="sw monsw"><input type="checkbox" id="mon"><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
       $('#svc-manage').on('click', () => {
         svcManage = !svcManage;
@@ -751,6 +771,23 @@ $(function () {
         if (cfg.totp) askCode('New API key', (code, $box) => run(code).done(() => $box.remove()));
         else if (confirm('Generate a new API key? On the server, run the new-key command with this key.')) run('');
       });
+      $('#mon').on('change', function () {
+        const on = this.checked ? 1 : 0;
+        monHold = on;
+        if (current) {
+          current.mon = on;
+          if (on === 0) current.status = 'stopped';
+          paintMon(current);
+          paintUptime(current);
+        }
+        api({ action: 'monitor', id: cfg.id, on: String(on) }).done(r => {
+          monHold = null;
+          if (current) current.mon = r.mon;
+        }).fail(() => {
+          monHold = null;
+          if (current) paintMon(current);
+        });
+      });
       $('#del').on('click', () => {
         const run = code => api({ action: 'delete', id: cfg.id, code: code || '' }).done(() => { location.href = './'; });
         if (cfg.totp) askCode('Delete server', (code, $box) => run(code).done(() => $box.remove()));
@@ -763,6 +800,8 @@ $(function () {
     $('#skey').text(s.key || '');
     syncInstall();
     paintCmds();
+    paintAgent(s);
+    paintMon(s);
     showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');

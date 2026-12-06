@@ -13,6 +13,74 @@ function out(array $d, int $code = 200): void
     exit;
 }
 
+function agent_bundle_version(): string
+{
+    static $v = null;
+    if ($v !== null) {
+        return $v;
+    }
+    $src = (string) @file_get_contents(__DIR__ . '/../agent/agent.sh');
+    if (preg_match('/^AGENT_VER=([0-9]+\.[0-9]+\.[0-9]+)\s*$/m', $src, $m)) {
+        $v = $m[1];
+        return $v;
+    }
+    $v = trim((string) @file_get_contents(__DIR__ . '/../VERSION'));
+    return $v;
+}
+
+function watch_names(array $sv): array
+{
+    $watchOut = [];
+    $rawWatch = $sv['svc_watch'] ?? null;
+    if (is_string($rawWatch) && $rawWatch !== '') {
+        $decodedWatch = json_decode($rawWatch, true);
+        if (is_array($decodedWatch)) {
+            foreach ($decodedWatch as $watchName) {
+                $watchName = (string) $watchName;
+                if (preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $watchName)) {
+                    $watchOut[] = $watchName;
+                }
+                if (count($watchOut) >= 40) {
+                    break;
+                }
+            }
+        }
+    }
+    return $watchOut;
+}
+
+function agent_reply(array $sv, array $d, int $mon): void
+{
+    $want = agent_bundle_version();
+    $have = (string) ($d['av'] ?? '');
+    if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $have)) {
+        $have = '0';
+    }
+    $reply = ['ok' => 1, 'interval' => 2, 'w' => watch_names($sv), 'm' => $mon ? 1 : 0];
+    if ($want !== '' && version_compare($have, $want, '<')) {
+        $reply['u'] = 1;
+    }
+    out($reply);
+}
+
+function save_seen(int $id, array $d, int $now, int $ts, ?string $power): void
+{
+    $sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?';
+    $args = [$now, $ts];
+    if ($power !== null) {
+        $sql .= ', power = ?';
+        $args[] = $power;
+    }
+    $av = (string) ($d['av'] ?? '');
+    if (preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $av)) {
+        $sql .= ', agent_ver = ?';
+        $args[] = $av;
+    }
+    $sql .= ' WHERE id = ?';
+    $args[] = $id;
+    db()->prepare($sql)->execute($args);
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     out(['error' => 'invalid method'], 405);
 }
@@ -58,12 +126,13 @@ if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {
     out(['error' => 'bad signature'], 403);
 }
 
-$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch FROM servers WHERE api_key = ?');
+$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch, mon FROM servers WHERE api_key = ?');
 $st->execute([$key]);
 $sv = $st->fetch();
 if (!$sv) {
     out(['error' => 'invalid key'], 403);
 }
+$mon = (int) ($sv['mon'] ?? 1) === 0 ? 0 : 1;
 if ($ts <= (int) $sv['ingest_ts']) {
     out(['error' => 'stale report'], 409);
 }
@@ -76,10 +145,26 @@ if ($event === 'poweroff' || $event === 'stop') {
     }
     out(['ok' => 1, 'interval' => 2]);
 }
+if ($event === 'hold') {
+    try {
+        save_seen((int) $sv['id'], $d, $now, $ts, $mon === 0 ? 'stop' : null);
+    } catch (Throwable $e) {
+        out(['error' => 'could not store the report'], 500);
+    }
+    agent_reply($sv, $d, $mon);
+}
+if ($mon === 0) {
+    try {
+        save_seen((int) $sv['id'], $d, $now, $ts, 'stop');
+    } catch (Throwable $e) {
+        out(['error' => 'could not store the report'], 500);
+    }
+    agent_reply($sv, $d, 0);
+}
 $gap = 1;
 if ((int) $sv['last_seen'] > 0 && ($now - (int) $sv['last_seen']) < $gap) {
     db()->prepare('UPDATE servers SET ingest_ts = ? WHERE id = ?')->execute([$ts, (int) $sv['id']]);
-    out(['ok' => 1, 'interval' => 2]);
+    agent_reply($sv, $d, $mon);
 }
 $num = static function ($v, float $min, float $max): float {
     if (!is_numeric($v)) {
@@ -204,6 +289,11 @@ if ($family !== '' && in_array($family, os_families(), true)) {
     $sql .= ', os_family = ?';
     $args[] = $family;
 }
+$av = (string) ($d['av'] ?? '');
+if (preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $av)) {
+    $sql .= ', agent_ver = ?';
+    $args[] = $av;
+}
 if ($hasSvc) {
     $sql .= ', services = ?, failed = ?';
     $args[] = json_encode($services, JSON_UNESCAPED_UNICODE);
@@ -225,20 +315,4 @@ if (random_int(1, 50) === 1) {
     out(['error' => 'could not store the report'], 500);
 }
 
-$watchOut = [];
-$rawWatch = $sv['svc_watch'] ?? null;
-if (is_string($rawWatch) && $rawWatch !== '') {
-    $decodedWatch = json_decode($rawWatch, true);
-    if (is_array($decodedWatch)) {
-        foreach ($decodedWatch as $watchName) {
-            $watchName = (string) $watchName;
-            if (preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $watchName)) {
-                $watchOut[] = $watchName;
-            }
-            if (count($watchOut) >= 40) {
-                break;
-            }
-        }
-    }
-}
-out(['ok' => 1, 'interval' => 2, 'w' => $watchOut]);
+agent_reply($sv, $d, $mon);
