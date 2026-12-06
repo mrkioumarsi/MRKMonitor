@@ -286,16 +286,32 @@ html[data-theme=dark] canvas.trend { border: 0 }
 #svc-pick #svc-find:focus { outline: 2px solid var(--ac); outline-offset: 0 }
 #svc-pick .picklist { max-height: 380px; overflow: auto }
 #svc-pick .pickrow.gone { display: none }
-.logtop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px }
-.logtop .logpath { flex: 1 1 180px; min-width: 0; margin: 0 }
-.loglines { display: flex; align-items: center; gap: 6px; color: var(--mut); font-size: .82rem; font-weight: 700 }
-.loglines input { width: 72px; margin: 0; flex: none }
-.logtop .btn { flex: none; margin: 0 }
-.logfiles { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin: 0 0 10px }
-.logf { display: block; width: 100%; text-align: start; direction: ltr; border: 1px solid var(--bd); background: var(--bg1); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: .82rem; cursor: pointer; color: var(--tx) }
-.logf.on { border-color: var(--ac) }
-.logview { margin: 8px 0 0; max-height: 360px; overflow: auto; padding: 10px 12px; border-radius: 12px; background: var(--bg1); border: 1px solid var(--bd); font-size: 12px; line-height: 1.45; white-space: pre; direction: ltr; text-align: left }
+#pane-log { min-width: 0; max-width: 100%; overflow: hidden }
+.logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px }
+.logbar .logpath { flex: 1 1 240px; min-width: 0; height: 42px; margin: 0 }
+.loglines { display: flex; align-items: center; justify-content: center; gap: 6px; height: 42px; margin: 0; padding: 0 10px; border: 1px solid var(--bd); border-radius: 14px; background: var(--card); color: var(--mut); font-size: .82rem; font-weight: 700; white-space: nowrap }
+.loglines input { width: 52px; height: 40px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; text-align: center; box-shadow: none }
+.loglines input:focus { outline: none }
+.logbar .btn { flex: none; margin: 0 }
+.logfiles { max-height: 280px; overflow: auto; margin: 0; border: 1px solid var(--bd); border-radius: 14px; background: var(--bg1) }
+.logdir { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 12px; background: var(--card); color: var(--mut); font-size: .72rem; font-weight: 700; letter-spacing: .02em; direction: ltr; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--bd) }
+.logf { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--bd); background: transparent; color: var(--tx); font: inherit; font-size: .9rem; font-weight: 600; text-align: start; direction: ltr; cursor: pointer }
+.logf span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.logf i { flex: none; width: 16px; color: var(--mut) }
+.logf.on { background: color-mix(in srgb, var(--ac) 16%, transparent) }
+.logf.on i { color: var(--ac) }
+.logempty { margin: 0; padding: 18px 12px; text-align: center }
+.logpane { margin-top: 12px; min-width: 0; max-width: 100%; border: 1px solid var(--bd); border-radius: 14px; overflow: hidden; background: var(--bg1) }
+.loghead { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border-bottom: 1px solid var(--bd) }
+.loghead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: start; font-size: .82rem }
+.loghead span { flex: none; color: var(--mut); font-size: .75rem; font-weight: 700 }
+.logview { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; margin: 0; max-height: min(420px, 52vh); overflow: auto; padding: 10px 12px; border: 0; border-radius: 0; background: transparent; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre; direction: ltr; text-align: left }
 #log-status:empty { display: none }
+@media (max-width: 820px) {
+    .logbar .logpath { flex-basis: 100% }
+    .loglines, .logbar .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px }
+    .logfiles { max-height: 220px }
+}
 #svc-pick .pickrow { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--bd); direction: ltr }
 #svc-pick .svcsw { position: relative; width: 44px; height: 26px; margin: 0 0 0 auto; flex: 0 0 44px; display: block }
 #svc-pick .svcsw i { width: 44px; height: 26px }

@@ -767,9 +767,20 @@ $(function () {
     if (logListed && sig !== logFileSig) {
       logFileSig = sig;
       const $files = $('#log-files').empty();
-      if (!logFiles.length) $files.append($('<p class="muted">').text('No log files reported'));
+      if (!logFiles.length) $files.append($('<p class="muted logempty">').text('No log files reported'));
+      let dir = '';
       logFiles.forEach(p => {
-        $files.append($('<button type="button" class="logf">').attr('data-path', p).toggleClass('on', done && done.op === 'tail' && done.path === p).text(p));
+        const cut = p.lastIndexOf('/');
+        const folder = cut > 0 ? p.slice(0, cut) : '/';
+        const name = p.slice(cut + 1);
+        if (folder !== dir) {
+          dir = folder;
+          $files.append($('<div class="logdir">').text(folder));
+        }
+        $files.append($('<button type="button" class="logf">').attr('data-path', p).toggleClass('on', !!(done && done.op === 'tail' && done.path === p)).append(
+          $('<i class="fa-solid fa-file-lines" aria-hidden="true">'),
+          $('<span>').text(name)
+        ));
       });
     } else {
       $('#log-files .logf').each(function () {
@@ -778,10 +789,11 @@ $(function () {
     }
     if (done && done.op === 'tail' && done.id !== logShown) {
       logShown = done.id;
-      const $view = $('#log-view');
-      if (done.err) $view.text(done.err);
-      else $view.text((done.lines || []).length ? done.lines.join('\n') : '(empty)');
-      $view.prop('hidden', false);
+      const lines = done.lines || [];
+      $('#log-name').text(done.path || '');
+      $('#log-meta').text(done.err ? '' : (lines.length + (lines.length === 1 ? ' line' : ' lines')));
+      $('#log-view').text(done.err ? done.err : (lines.length ? lines.join('\n') : '(empty)'));
+      $('#log-pane').prop('hidden', false);
     }
     if (logWait) $('#log-status').text('Waiting for the agent…');
     else if ($('#log-status').text() === 'Waiting for the agent…') $('#log-status').text('');
@@ -818,7 +830,7 @@ $(function () {
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
-        + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logtop"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><pre class="logview" id="log-view" hidden></pre></article>'
+        + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
         + '<span class="ops-k">API key</span><code class="sel" id="skey"></code><div class="ops-btns"><button class="btn opsbtn" type="button" id="kcopy">Copy</button><button class="btn opsbtn" type="button" id="rekey">New key</button></div>'
