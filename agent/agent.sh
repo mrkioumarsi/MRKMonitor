@@ -96,39 +96,8 @@ FAIL='[]'
 SVC_NAMES=''
 SVC_USE='[]'
 svc_at=-999
-declare -A SVC_CG SVC_PREV
-cg_cpu() {
-  local p="/sys/fs/cgroup$1/cpu.stat" v
-  if [ -f "$p" ]; then
-    v=$(awk '/^usage_usec /{print $2; exit}' "$p" 2>/dev/null || true)
-    printf '%s' "$v"
-    return
-  fi
-  p="/sys/fs/cgroup/cpuacct$1/cpuacct.usage"
-  if [ -f "$p" ]; then
-    v=$(cat "$p" 2>/dev/null || true)
-    case "$v" in ''|*[!0-9]*) printf '' ;; *) printf '%s' $((v / 1000)) ;; esac
-    return
-  fi
-  printf ''
-}
-cg_mem() {
-  local p="/sys/fs/cgroup$1/memory.current" v
-  if [ -f "$p" ]; then
-    v=$(cat "$p" 2>/dev/null || true)
-    printf '%s' "$v"
-    return
-  fi
-  p="/sys/fs/cgroup/memory$1/memory.usage_in_bytes"
-  if [ -f "$p" ]; then
-    v=$(cat "$p" 2>/dev/null || true)
-    printf '%s' "$v"
-    return
-  fi
-  printf ''
-}
+declare -A SVC_PREV
 refresh_svc_meta() {
-  local id="" line
   SVC_NAMES=$(systemctl --no-pager list-units --type=service --state=running --no-legend --plain 2>/dev/null | names || true)
   SVC=$(printf '%s\n' "$SVC_NAMES" | arr)
   [ -n "$SVC" ] || SVC='[]'
@@ -136,66 +105,106 @@ refresh_svc_meta() {
   [ -n "$FAIL" ] || FAIL='[]'
   SVC_N=$(printf '%s' "$SVC" | awk -F'"' '{print (NF>1)?(NF-1)/2:0}')
   FAIL_N=$(printf '%s' "$FAIL" | awk -F'"' '{print (NF>1)?(NF-1)/2:0}')
-  while IFS= read -r line; do
-    case "$line" in
-      Id=*.service) id=${line#Id=} ;;
-      ControlGroup=/*)
-        [ -n "$id" ] || continue
-        SVC_CG[$id]=${line#ControlGroup=}
-        id=""
-        ;;
-      ControlGroup=) id="" ;;
-    esac
-  done < <(systemctl show --type=service --state=running -p Id -p ControlGroup --no-pager 2>/dev/null || true)
 }
-build_svc_use() {
-  local name cg prev usec bytes cpu mem cores den p10 sep n=0
+load_watch() {
+  local raw bit
+  WATCH_NAMES=""
+  [ -f /var/lib/mrkmonitor/body.out ] || return 0
+  raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
+  case "$raw" in
+    *'"w":['*) ;;
+    *) return 0 ;;
+  esac
+  raw=${raw#*\"w\":[}
+  raw=${raw%%]*}
+  raw=${raw//\"/}
+  IFS=','
+  for bit in $raw; do
+    case "$bit" in
+      *.service) WATCH_NAMES="$WATCH_NAMES$bit"$'\n' ;;
+    esac
+  done
+  unset IFS
+}
+sample_watch() {
+  local name args=() n=0 line id="" cpu_ns="" mem_b="" cg="" usec=""
+  local cpu mem prev den p10 cores sep
   SVC_USE='['
   sep=''
-  cores=$CORES
-  [ "$cores" -ge 1 ] 2>/dev/null || cores=1
-  [ -n "$SVC_NAMES" ] || { SVC_USE='[]'; return; }
+  load_watch
+  [ -n "$WATCH_NAMES" ] || { SVC_USE='[]'; return; }
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     n=$((n + 1))
-    [ "$n" -gt 80 ] && break
-    cg=${SVC_CG[$name]:-}
+    [ "$n" -gt 40 ] && break
+    args+=("$name")
+  done <<EOF
+$WATCH_NAMES
+EOF
+  [ ${#args[@]} -gt 0 ] || { SVC_USE='[]'; return; }
+  cores=$CORES
+  [ "$cores" -ge 1 ] 2>/dev/null || cores=1
+  flush_one() {
+    [ -n "$id" ] || return 0
     cpu=-1
     mem=-1
-    if [ -n "$cg" ]; then
-      usec=$(cg_cpu "$cg")
-      bytes=$(cg_mem "$cg")
-      case "$usec" in
-        ''|*[!0-9]*) usec='' ;;
-      esac
-      case "$bytes" in
-        ''|*[!0-9]*) bytes='' ;;
-      esac
-      if [ -n "$usec" ]; then
-        prev=${SVC_PREV[$name]:-0}
-        if [ "$prev" -gt 0 ] && [ "$usec" -ge "$prev" ]; then
-          den=$((1000 * INTERVAL * cores))
+    if [ -z "$cpu_ns" ] && [ -n "$cg" ] && [ -f "/sys/fs/cgroup$cg/cpu.stat" ]; then
+      usec=$(awk '/^usage_usec /{print $2; exit}' "/sys/fs/cgroup$cg/cpu.stat" 2>/dev/null || true)
+      case "$usec" in ''|*[!0-9]*) ;; *) cpu_ns=$((usec * 1000)) ;; esac
+    fi
+    if [ -z "$mem_b" ] && [ -n "$cg" ] && [ -f "/sys/fs/cgroup$cg/memory.current" ]; then
+      mem_b=$(cat "/sys/fs/cgroup$cg/memory.current" 2>/dev/null || true)
+    fi
+    case "$cpu_ns" in
+      ''|*[!0-9]*) ;;
+      *)
+        prev=${SVC_PREV[$id]:-0}
+        if [ "$prev" -gt 0 ] && [ "$cpu_ns" -ge "$prev" ]; then
+          den=$((1000000 * INTERVAL * cores))
           [ "$den" -ge 1 ] || den=1
-          p10=$(((usec - prev) / den))
+          p10=$(((cpu_ns - prev) / den))
           [ "$p10" -gt 1000 ] && p10=1000
           [ "$p10" -lt 0 ] && p10=0
           cpu="$((p10 / 10)).$((p10 % 10))"
         fi
-        SVC_PREV[$name]=$usec
-      fi
-      if [ -n "$bytes" ] && [ "$MT" -gt 0 ]; then
-        den=$((MT * 1024))
-        p10=$((bytes * 1000 / den))
-        [ "$p10" -gt 1000 ] && p10=1000
-        [ "$p10" -lt 0 ] && p10=0
-        mem="$((p10 / 10)).$((p10 % 10))"
-      fi
-    fi
-    SVC_USE="$SVC_USE$sep{\"name\":\"$name\",\"cpu\":$cpu,\"mem\":$mem}"
+        SVC_PREV[$id]=$cpu_ns
+        ;;
+    esac
+    case "$mem_b" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ "${MT:-0}" -gt 0 ]; then
+          den=$((MT * 1024))
+          [ "$den" -ge 1 ] || den=1
+          p10=$((mem_b * 1000 / den))
+          [ "$p10" -gt 1000 ] && p10=1000
+          [ "$p10" -lt 0 ] && p10=0
+          mem="$((p10 / 10)).$((p10 % 10))"
+        fi
+        ;;
+    esac
+    SVC_USE="$SVC_USE$sep{\"n\":\"$id\",\"c\":$cpu,\"m\":$mem}"
     sep=','
-  done <<EOF
-$SVC_NAMES
-EOF
+    id=""
+    cpu_ns=""
+    mem_b=""
+    cg=""
+  }
+  while IFS= read -r line; do
+    case "$line" in
+      Id=*.service)
+        [ -n "$id" ] && flush_one
+        id=${line#Id=}
+        cpu_ns=""
+        mem_b=""
+        cg=""
+        ;;
+      CPUUsageNSec=[0-9]*) cpu_ns=${line#CPUUsageNSec=} ;;
+      MemoryCurrent=[0-9]*) mem_b=${line#MemoryCurrent=} ;;
+      ControlGroup=/*) cg=${line#ControlGroup=} ;;
+    esac
+  done < <(systemctl show "${args[@]}" -p Id -p CPUUsageNSec -p MemoryCurrent -p ControlGroup --no-pager 2>/dev/null || true)
+  flush_one
   SVC_USE="$SVC_USE]"
 }
 DISK_N=0
@@ -352,10 +361,10 @@ while true; do
     send_svc=1
     read -r _ T1 I1 _ < <(sample 0 0)
   fi
-  build_svc_use
-  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\",\"net_up\":$NET_UP,\"nics\":$NICS_JSON,\"svc\":$SVC_USE"
+  sample_watch
+  JSON="{\"live\":1,\"cpu\":$CPU,\"load1\":$L1,\"load5\":$L5,\"load15\":$L15,\"cores\":$CORES,\"mem_total\":$MT,\"mem_used\":$MU,\"swap_total\":$ST,\"swap_used\":$SU,\"disk_total\":$DT,\"disk_used\":$DU,\"uptime\":$UP,\"svc_running\":$SVC_N,\"svc_failed\":$FAIL_N,\"net_rx\":$NET_RX,\"net_tx\":$NET_TX,\"net_mbps\":$NET_MBPS,\"net_name\":\"$NET_NAME\",\"net_kind\":\"$NET_KIND\",\"net_up\":$NET_UP,\"nics\":$NICS_JSON,\"svc\":$SVC_USE"
   if [ "$send_svc" -eq 1 ]; then
-    JSON="$JSON,\"services\":$SVC,\"failed\":$FAIL"
+    JSON="$JSON,\"os\":\"$OS\",\"family\":\"$OS_FAMILY\",\"services\":$SVC,\"failed\":$FAIL"
   fi
   JSON="$JSON}"
   post "$JSON" >/dev/null || true

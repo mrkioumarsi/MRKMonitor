@@ -661,9 +661,9 @@ $(function () {
           $meta.append($('<b class="down">').text('Down'));
         }
         $list.append($('<div class="svcrow">').attr('data-unit', r.name).append(
-          $('<button class="sgrip" type="button" aria-label="Reorder">').html('<i class="fa-solid fa-ellipsis-vertical"></i>'),
           $('<b class="nm">').text(r.name),
-          $meta
+          $meta,
+          $('<button class="sgrip" type="button" aria-label="Reorder">').html('<i class="fa-solid fa-ellipsis-vertical"></i>')
         ));
       });
     } else if (sig === svcSig) {
@@ -691,7 +691,7 @@ $(function () {
             $('<input type="checkbox">').prop('checked', watch.indexOf(name) >= 0).attr('data-unit', name),
             $('<i>')
           ),
-          $('<span>').text(name)
+          $('<span class="pickname">').text(name)
         ));
       });
     }
@@ -703,8 +703,8 @@ $(function () {
     current = s;
     const y = window.scrollY;
     if (!$('#srv').length) {
-      $('#main').html('<article class="glass pad" id="srv"><div id="sbody"></div></article>'
-        + '<article class="glass pad part"><div class="uphead"><h2>Uptime</h2><span id="m-seen"></span></div><p class="upbig" id="m-up">—</p></article>'
+      $('#main').html('<article class="glass pad part" id="uptime"><div class="uphead"><h2>Uptime</h2><span id="m-seen"></span></div><p class="upbig" id="m-up">—</p></article>'
+        + '<article class="glass pad" id="srv"><div id="sbody"></div></article>'
         + '<div class="tabs" id="tabs" role="tablist">'
         + '<button type="button" class="on" data-tab="svc" role="tab" aria-selected="true">Services</button>'
         + '<button type="button" data-tab="term" role="tab" aria-selected="false">Terminal</button>'

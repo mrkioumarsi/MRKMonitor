@@ -274,16 +274,16 @@ html[data-theme=dark] canvas.trend { border: 0 }
 #m-seen { margin: 0; color: var(--mut); font-size: .85rem; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .upbig.ok { color: var(--good) }
 .opsbtn { margin-top: 8px }
-#icopy.opsbtn { width: 100% }
+#icopy.opsbtn { width: 100%; margin-top: 6px }
 .ops-btns { display: flex; gap: 8px }
 .ops-btns .opsbtn { flex: 1 1 0; min-width: 0; margin-top: 8px }
 #svc-pick { display: none; max-height: 420px; overflow: auto }
 #svc-pick.on { display: block }
-#svc-pick .pickrow { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--bd) }
-#svc-pick .svcsw { width: 44px; height: 44px; margin: 0; flex: none; display: grid; place-items: center }
-#svc-pick .svcsw input { width: 44px; height: 44px; top: 0 }
-#svc-pick .pickrow > span { flex: 1; min-width: 0; font-size: .92rem; font-weight: 600; direction: ltr; text-align: start; overflow-wrap: anywhere }
-#svc-pick .pickrow.fail > span { color: var(--bad) }
+#svc-pick .pickrow { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--bd) }
+#svc-pick .svcsw { width: 44px; height: 26px; margin: 0; flex: 0 0 44px; display: block }
+#svc-pick .svcsw input { width: 44px; height: 26px; top: 0; inset-inline-start: 0 }
+#svc-pick .pickname { flex: 1; min-width: 0; font-size: .92rem; font-weight: 600; direction: ltr; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#svc-pick .pickrow.fail .pickname { color: var(--bad) }
 #pane-manage .danger { margin-top: 0; padding-top: 0; border-top: 0 }
 .upbig { margin: 0; font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em }
 .upbig.bad { color: var(--bad) }
@@ -296,7 +296,7 @@ html[data-theme=dark] canvas.trend { border: 0 }
 .ops-k { display: block; color: var(--mut); font-size: .78rem; font-weight: 700; margin: 14px 0 6px }
 .ops-k:first-of-type { margin-top: 0 }
 .cmdrow { display: flex; align-items: center; gap: 8px; margin: 0 0 6px }
-.cmdrow code { flex: 1; min-width: 0; margin: 0 }
+.cmdrow code { flex: 1; min-width: 0; margin: 0; white-space: nowrap; word-break: normal; overflow-x: auto }
 .cmdrow .btn { flex: none; min-width: 42px; padding: 0 12px }
 .danger { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--bd) }
 .ticks { display: flex; justify-content: space-between; gap: 6px; margin: 3px 2px 0; color: var(--mut); font-size: 9px; font-weight: 600; line-height: 1; letter-spacing: .01em }

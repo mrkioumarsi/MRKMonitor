@@ -58,7 +58,7 @@ if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {
     out(['error' => 'bad signature'], 403);
 }
 
-$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts FROM servers WHERE api_key = ?');
+$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch FROM servers WHERE api_key = ?');
 $st->execute([$key]);
 $sv = $st->fetch();
 if (!$sv) {
@@ -155,12 +155,12 @@ if ($hasUse && is_array($d['svc'])) {
         if (!is_array($row)) {
             continue;
         }
-        $n = (string) ($row['name'] ?? '');
+        $n = (string) ($row['name'] ?? $row['n'] ?? '');
         if (!$unit($n)) {
             continue;
         }
-        $cpuV = isset($row['cpu']) ? (float) $row['cpu'] : -1;
-        $memV = isset($row['mem']) ? (float) $row['mem'] : -1;
+        $cpuV = isset($row['cpu']) ? (float) $row['cpu'] : (isset($row['c']) ? (float) $row['c'] : -1);
+        $memV = isset($row['mem']) ? (float) $row['mem'] : (isset($row['m']) ? (float) $row['m'] : -1);
         $use[] = [
             'name' => $n,
             'cpu' => $cpuV < 0 ? -1 : round(max(0, min(100, $cpuV)), 1),
@@ -192,8 +192,13 @@ foreach ($nics as $nic) {
 db()->prepare('INSERT INTO metric_roll (server_id, ts, n, cpu_sum, mem_sum, disk_sum, swap_sum, net_sum, load_sum) VALUES (?,?,1,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE n = n + 1, cpu_sum = cpu_sum + VALUES(cpu_sum), mem_sum = mem_sum + VALUES(mem_sum), disk_sum = disk_sum + VALUES(disk_sum), swap_sum = swap_sum + VALUES(swap_sum), net_sum = net_sum + VALUES(net_sum), load_sum = load_sum + VALUES(load_sum)')
     ->execute([$sid, $bucket, $cpu, $memPct, $diskPct, $swapPct, $netPct, $loadPct]);
 $live = !empty($d['live']) ? ', interval_sec = 2' : '';
-$sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?, os = ?, power = ?' . $live;
-$args = [$now, $ts, substr((string) ($d['os'] ?? ''), 0, 120), 'on'];
+$sql = 'UPDATE servers SET last_seen = ?, ingest_ts = ?, power = ?' . $live;
+$args = [$now, $ts, 'on'];
+$os = substr((string) ($d['os'] ?? ''), 0, 120);
+if ($os !== '') {
+    $sql .= ', os = ?';
+    $args[] = $os;
+}
 $family = substr(trim((string) ($d['family'] ?? '')), 0, 40);
 if ($family !== '' && in_array($family, os_families(), true)) {
     $sql .= ', os_family = ?';
@@ -220,4 +225,20 @@ if (random_int(1, 50) === 1) {
     out(['error' => 'could not store the report'], 500);
 }
 
-out(['ok' => 1, 'interval' => 2]);
+$watchOut = [];
+$rawWatch = $sv['svc_watch'] ?? null;
+if (is_string($rawWatch) && $rawWatch !== '') {
+    $decodedWatch = json_decode($rawWatch, true);
+    if (is_array($decodedWatch)) {
+        foreach ($decodedWatch as $watchName) {
+            $watchName = (string) $watchName;
+            if (preg_match('/^[A-Za-z0-9_.:@+-]+\.service$/', $watchName)) {
+                $watchOut[] = $watchName;
+            }
+            if (count($watchOut) >= 40) {
+                break;
+            }
+        }
+    }
+}
+out(['ok' => 1, 'interval' => 2, 'w' => $watchOut]);
