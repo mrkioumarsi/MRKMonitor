@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.49
+AGENT_VER=1.1.50
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -32,11 +32,12 @@ sign() {
 post() {
   local out code ts sig
   out=${2:-/var/lib/mrkmonitor/body.out}
+  dest=${3:-$URL}
   ts=$(date +%s)
   sig=$(sign "${ts}.$1")
   code=$(curl -sS -m 4 --connect-timeout 2 -L "${CURL_EXTRA[@]}" -o "$out" -w '%{http_code}' -X POST \
     -H "X-API-Key: $KEY" -H "X-MRK-Ts: $ts" -H "X-MRK-Sign: $sig" -H "Content-Type: application/json" \
-    -d "$1" "${URL}?ts=${ts}&sig=${sig}" 2>"$out.err") || code=000
+    -d "$1" "${dest}?ts=${ts}&sig=${sig}" 2>"$out.err") || code=000
   if [ "$code" = "200" ]; then
     note "ok $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     return 0
@@ -58,8 +59,9 @@ self_update() {
 }
 LOG_BODY=""
 LOG_DONE=0
-TERM_BODY=""
-TERM_DONE=0
+TERM_PID=""
+TERM_N=0
+TERM_IID=0
 json_esc() {
   local s=$1
   s=${s//\\/\\\\}
@@ -136,56 +138,150 @@ take_log() {
   done < <(tail -n "$n" -- "$p" 2>/dev/null || true)
   LOG_BODY="$LOG_BODY]}"
 }
-take_term() {
-  local raw chunk id b64 cmd tmp out code pid i
-  [ -f /var/lib/mrkmonitor/body.out ] || return 0
-  IFS= read -r -d '' raw < /var/lib/mrkmonitor/body.out || true
-  case "$raw" in
-    *'"tm":'*) ;;
-    *) return 0 ;;
+term_nonce() {
+  local n
+  n=$(date +%s%N 2>/dev/null || date +%s)
+  case "$n" in
+    *[!0-9]*) n=$(date +%s)000000000 ;;
   esac
-  chunk=${raw#*\"tm\":}
-  id=${chunk#*\"id\":}
-  id=${id%%[^0-9]*}
-  [ -n "$id" ] || return 0
-  [ "$id" = "$TERM_DONE" ] && return 0
-  b64=${chunk#*\"b\":\"}
-  b64=${b64%%\"*}
-  TERM_DONE=$id
-  cmd=$(printf '%s' "$b64" | base64 -d 2>/dev/null || true)
-  if [ -z "$cmd" ]; then
-    TERM_BODY="{\"id\":$id,\"code\":1,\"b\":\"\"}"
+  if [ "$n" -le "$TERM_N" ]; then n=$((TERM_N + 1)); fi
+  TERM_N=$n
+}
+term_stop() {
+  if [ -n "$TERM_PID" ]; then
+    printf 'Q\n' >&7 2>/dev/null || true
+    kill "$TERM_PID" 2>/dev/null || true
+    sleep 0.1
+    kill -9 "$TERM_PID" 2>/dev/null || true
+    wait "$TERM_PID" 2>/dev/null || true
+  fi
+  TERM_PID=""
+  exec 7>&- 2>/dev/null || true
+  rm -f /var/lib/mrkmonitor/term.ctrl /var/lib/mrkmonitor/term.out
+}
+term_start() {
+  local py=/var/lib/mrkmonitor/pty.py ctrl=/var/lib/mrkmonitor/term.ctrl out=/var/lib/mrkmonitor/term.out
+  if [ -n "$TERM_PID" ] && kill -0 "$TERM_PID" 2>/dev/null; then
     return 0
   fi
-  tmp=$(mktemp)
-  out=/var/lib/mrkmonitor/term.out
-  printf '%s\n' "$cmd" > "$tmp"
-  if command -v timeout >/dev/null 2>&1; then
-    timeout --signal=KILL 8s bash "$tmp" < /dev/null > "$out" 2>&1
-    code=$?
-  else
-    bash "$tmp" < /dev/null > "$out" 2>&1 &
-    pid=$!
-    i=0
-    code=0
-    while [ "$i" -lt 8 ]; do
-      if ! kill -0 "$pid" 2>/dev/null; then
-        wait "$pid"
-        code=$?
-        break
-      fi
-      sleep 1
-      i=$((i + 1))
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-      kill -9 "$pid" 2>/dev/null || true
-      wait "$pid" 2>/dev/null || true
-      code=124
-    fi
+  command -v python3 >/dev/null 2>&1 || return 1
+  term_stop
+  cat > "$py" <<'PY'
+import os, sys, pty, select, struct, fcntl, termios, signal, base64
+ctrl_path, out_path = sys.argv[1], sys.argv[2]
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm-256color"
+    os.chdir("/root" if os.path.isdir("/root") else "/")
+    os.execv("/bin/bash", ["bash", "-i"])
+out = open(out_path, "ab", buffering=0)
+ctrl = open(ctrl_path, "r", buffering=1)
+def resize(cols, rows):
+    cols = max(2, min(300, int(cols)))
+    rows = max(2, min(80, int(rows)))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    try:
+        os.kill(pid, signal.SIGWINCH)
+    except OSError:
+        pass
+while True:
+    ready, _, _ = select.select([fd, ctrl], [], [], 0.2)
+    if fd in ready:
+        try:
+            data = os.read(fd, 8192)
+        except OSError:
+            break
+        if not data:
+            break
+        out.write(data)
+    if ctrl in ready:
+        line = ctrl.readline()
+        if not line:
+            break
+        line = line.rstrip("\n")
+        if line == "Q":
+            break
+        if line.startswith("R "):
+            parts = line.split()
+            try:
+                resize(parts[1], parts[2])
+            except Exception:
+                pass
+        elif line.startswith("I "):
+            try:
+                os.write(fd, base64.b64decode(line[2:].strip()))
+            except Exception:
+                pass
+try:
+    os.kill(pid, signal.SIGHUP)
+except OSError:
+    pass
+PY
+  rm -f "$ctrl" "$out"
+  mkfifo "$ctrl"
+  : > "$out"
+  exec 7<>"$ctrl"
+  python3 -u "$py" "$ctrl" "$out" >/dev/null 2>&1 &
+  TERM_PID=$!
+  return 0
+}
+term_live() {
+  local raw tout sz off=0 cols=0 rows=0 inb iid body n
+  local url="$BASE/api/term.php"
+  if ! term_start; then
+    term_nonce
+    post "{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1}" /var/lib/mrkmonitor/term.body "$url" || true
+    return 0
   fi
-  rm -f "$tmp"
-  b64=$(head -c 32768 "$out" 2>/dev/null | base64 | tr -d '\n')
-  TERM_BODY="{\"id\":$id,\"code\":$code,\"b\":\"$b64\"}"
+  while true; do
+    if ! kill -0 "$TERM_PID" 2>/dev/null; then
+      term_nonce
+      post "{\"event\":\"term\",\"n\":$TERM_N,\"dead\":1}" /var/lib/mrkmonitor/term.body "$url" || true
+      term_stop
+      return 0
+    fi
+    tout=""
+    sz=$(stat -c %s /var/lib/mrkmonitor/term.out 2>/dev/null || echo 0)
+    if [ "$sz" -gt "$off" ]; then
+      tout=$(tail -c $((sz - off)) /var/lib/mrkmonitor/term.out | base64 | tr -d '\n')
+    fi
+    term_nonce
+    body="{\"event\":\"term\",\"n\":$TERM_N"
+    if [ -n "$tout" ]; then body="$body,\"tout\":\"$tout\""; fi
+    if [ "$TERM_IID" -gt 0 ]; then body="$body,\"tack\":$TERM_IID"; fi
+    body="$body}"
+    if post "$body" /var/lib/mrkmonitor/term.body "$url"; then
+      off=$sz
+      raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/term.body)
+      case "$raw" in
+        *'"on":1'*) ;;
+        *) term_stop; return 0 ;;
+      esac
+      inb=${raw#*\"in\":\"}
+      if [ "$inb" != "$raw" ]; then
+        inb=${inb%%\"*}
+        if [ -n "$inb" ]; then
+          printf 'I %s\n' "$inb" >&7
+        fi
+      fi
+      iid=${raw#*\"iid\":}
+      iid=${iid%%[^0-9]*}
+      case "$iid" in
+        ''|*[!0-9]*) ;;
+        *) [ "$iid" -gt "$TERM_IID" ] && TERM_IID=$iid ;;
+      esac
+      n=${raw#*\"cols\":}
+      n=${n%%[^0-9]*}
+      inb=${raw#*\"rows\":}
+      inb=${inb%%[^0-9]*}
+      if [ -n "$n" ] && [ -n "$inb" ] && { [ "$n" != "$cols" ] || [ "$inb" != "$rows" ]; }; then
+        cols=$n
+        rows=$inb
+        printf 'R %s %s\n' "$cols" "$rows" >&7
+      fi
+    fi
+    sleep 0.2
+  done
 }
 apply_reply() {
   local raw
@@ -195,7 +291,9 @@ apply_reply() {
     *'"u":1'*) self_update ;;
   esac
   take_log
-  take_term
+  case "$raw" in
+    *'"tm":{"on":1'*) term_live ;;
+  esac
   case "$raw" in
     *'"m":0'*) quiet_loop ;;
   esac
@@ -208,19 +306,17 @@ quiet_loop() {
     if [ -n "$LOG_BODY" ]; then
       body="$body,\"log\":$LOG_BODY"
     fi
-    if [ -n "$TERM_BODY" ]; then
-      body="$body,\"term\":$TERM_BODY"
-    fi
     body="$body}"
     post "$body" >/dev/null || continue
     LOG_BODY=""
-    TERM_BODY=""
     raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
     case "$raw" in
       *'"u":1'*) self_update ;;
     esac
     take_log
-    take_term
+    case "$raw" in
+      *'"tm":{"on":1'*) term_live; return 0 ;;
+    esac
     case "$raw" in
       *'"m":0'*) ;;
       *) return 0 ;;
@@ -593,13 +689,9 @@ while true; do
   if [ -n "$LOG_BODY" ]; then
     JSON="$JSON,\"log\":$LOG_BODY"
   fi
-  if [ -n "$TERM_BODY" ]; then
-    JSON="$JSON,\"term\":$TERM_BODY"
-  fi
   JSON="$JSON}"
   if post "$JSON" >/dev/null; then
     LOG_BODY=""
-    TERM_BODY=""
     apply_reply
   fi
 done

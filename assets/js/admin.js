@@ -414,10 +414,11 @@ $(function () {
   let logShown = 0;
   let logOpen = false;
   let logWant = 0;
-  let termOpen = false;
-  let termWait = 0;
-  let termWant = 0;
-  let termShown = 0;
+  let termBox = null;
+  let termFit = null;
+  let termTimer = 0;
+  let termLive = false;
+  let termPulling = false;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -598,6 +599,7 @@ $(function () {
       logAsked = true;
       askLog('list', '');
     }
+    if (k === 'term') ensureTerm();
   }
   function paintCmds() {
     const key = ($('#skey').text() || '').trim();
@@ -811,19 +813,107 @@ $(function () {
     if (logWait) $('#log-status').text('Waiting for the agent…');
     else if ($('#log-status').text() === 'Waiting for the agent…') $('#log-status').text('');
   }
-  function paintTerm(s) {
-    if (!$('#term-view').length) return;
-    const done = s.term && typeof s.term === 'object' ? s.term : null;
-    if (termWait > 0 && done && done.id === termWait) termWait = 0;
-    const show = termOpen && termWait === 0 && done && done.id === termWant;
-    $('#term-pane').prop('hidden', !show);
-    if (show && done.id !== termShown) {
-      termShown = done.id;
-      $('#term-code').text(String(done.code == null ? 0 : done.code));
-      $('#term-view').text(done.text ? done.text : '(no output)');
+  function bytesB64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function b64Bytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = () => resolve();
+      s.onerror = () => reject();
+      document.body.appendChild(s);
+    });
+  }
+  function ensureXterm() {
+    if (window.Terminal && window.FitAddon) return Promise.resolve();
+    if (!document.querySelector('link[data-xterm]')) {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'assets/vendor/xterm.css?v=56';
+      css.setAttribute('data-xterm', '1');
+      document.head.appendChild(css);
     }
-    if (termWait) $('#term-status').text('Running…');
-    else if ($('#term-status').text() === 'Running…') $('#term-status').text('');
+    return loadScript('assets/vendor/xterm.js?v=56').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=56'));
+  }
+  function termSize() {
+    if (!termFit || !termBox) return { cols: 80, rows: 24 };
+    termFit.fit();
+    return { cols: termBox.cols || 80, rows: termBox.rows || 24 };
+  }
+  function pullTerm() {
+    if (!termLive || termPulling || !cfg.id) return;
+    termPulling = true;
+    api({ action: 'term_poll', id: cfg.id }, { quiet: true }).done(r => {
+      if (r.b && termBox) termBox.write(b64Bytes(r.b));
+      if (r.dead) {
+        $('#term-status').text('Shell ended');
+        termLive = false;
+      } else if (r.beat) {
+        $('#term-status').text('');
+      }
+    }).always(() => { termPulling = false; });
+  }
+  function connectTerm() {
+    const size = termSize();
+    termLive = true;
+    $('#term-status').text('Waiting for the agent…');
+    $('#term-connect').prop('hidden', true);
+    api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }).fail(() => {
+      termLive = false;
+      $('#term-status').text('Could not open the shell');
+      $('#term-connect').prop('hidden', false);
+    });
+    if (!termTimer) termTimer = setInterval(pullTerm, 250);
+  }
+  function closeTerm() {
+    termLive = false;
+    if (termTimer) { clearInterval(termTimer); termTimer = 0; }
+    if (cfg.id) api({ action: 'term_close', id: cfg.id });
+    if (termBox) { termBox.dispose(); termBox = null; termFit = null; }
+    $('#term-screen').empty();
+    $('#term-status').text('Closed');
+    $('#term-connect').prop('hidden', false);
+  }
+  function ensureTerm() {
+    ensureXterm().then(() => {
+      if (!$('#term-screen').length || !window.Terminal || !window.FitAddon) return;
+      if (!termBox) {
+        termBox = new window.Terminal({
+          cursorBlink: true,
+          fontSize: window.innerWidth < 820 ? 13 : 14,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          theme: { background: '#0d0b1e', foreground: '#f4f2ff', cursor: '#c4b5fd', selectionBackground: '#6c5ce788' },
+          scrollback: 5000
+        });
+        termFit = new window.FitAddon.FitAddon();
+        termBox.loadAddon(termFit);
+        termBox.open(document.getElementById('term-screen'));
+        termFit.fit();
+        termBox.onData(data => {
+          if (!termLive || !cfg.id) return;
+          api({ action: 'term_in', id: cfg.id, b: bytesB64(data) }, { quiet: true });
+        });
+        termBox.onResize(size => {
+          if (!cfg.id) return;
+          api({ action: 'term_size', id: cfg.id, cols: String(size.cols), rows: String(size.rows) }, { quiet: true });
+        });
+        window.addEventListener('resize', () => { if (termFit && $('#pane-term').is(':visible')) termSize(); });
+      }
+      termSize();
+      if (!termLive) connectTerm();
+    }).catch(() => {
+      $('#term-status').text('Could not load the terminal');
+    });
   }
   function paintAgent(s) {
     const $v = $('#agent-ver');
@@ -856,7 +946,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2><p class="partlead">Runs one command on the server when you ask. It stops after 8 seconds.</p><div class="termbar"><input id="term-cmd" type="text" dir="ltr" spellcheck="false" autocomplete="off" placeholder="ls -la"><button class="btn" type="button" id="term-run">Run</button></div><p class="muted" id="term-status"></p><div class="termpane" id="term-pane" hidden><div class="termhead">Exit <b id="term-code">0</b></div><pre class="logview" id="term-view"></pre></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Close</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -864,27 +954,8 @@ $(function () {
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="moncard" id="moncard"><span class="monico"><i class="fa-solid fa-signal" id="mon-ico"></i></span><div class="moncopy"><b id="mon-state">On</b><p id="mon-note">Live readings are on.</p></div><label class="sw monsw"><input type="checkbox" id="mon" checked><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
-      const runTerm = () => {
-        const cmd = ($('#term-cmd').val() || '').trim();
-        if (!cmd || !cfg.id) {
-          $('#term-status').text('Enter a command.');
-          return;
-        }
-        termOpen = true;
-        termShown = 0;
-        termWant = 0;
-        termWait = -1;
-        $('#term-status').text('Running…');
-        api({ action: 'term', id: cfg.id, cmd: cmd }).done(r => {
-          termWait = r.id || 0;
-          termWant = termWait;
-        }).fail(() => {
-          termWait = 0;
-          $('#term-status').text('Could not run the command');
-        });
-      };
-      $('#term-run').on('click', runTerm);
-      $('#term-cmd').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runTerm(); } });
+      $('#term-connect').on('click', () => connectTerm());
+      $('#term-close').on('click', () => closeTerm());
       const openTypedLog = () => askLog('tail', $('#log-path').val());
       $('#log-open').on('click', openTypedLog);
       $('#log-path').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openTypedLog(); } });
@@ -975,7 +1046,6 @@ $(function () {
     paintAgent(s);
     paintMon(s);
     paintLog(s);
-    paintTerm(s);
     showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');

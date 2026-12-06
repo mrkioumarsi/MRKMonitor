@@ -437,30 +437,93 @@ if ($a === 'log') {
     out(['ok' => 1, 'id' => $jobId]);
 }
 
-if ($a === 'term') {
+if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'term_size' || $a === 'term_poll') {
     $id = (int) ($_POST['id'] ?? 0);
-    $st = $db->prepare('SELECT id, term_state FROM servers WHERE id = ?');
+    $st = $db->prepare('SELECT id FROM servers WHERE id = ?');
     $st->execute([$id]);
-    $sv = $st->fetch();
-    if (!$sv) {
+    if (!$st->fetch()) {
         out(['error' => 'Not found'], 404);
     }
-    $cmd = str_replace("\0", '', (string) ($_POST['cmd'] ?? ''));
-    $cmd = trim($cmd);
-    if ($cmd === '' || strlen($cmd) > 800) {
-        out(['error' => 'Enter a command'], 400);
+    if ($a === 'term_open') {
+        $cols = (int) ($_POST['cols'] ?? 80);
+        $rows = (int) ($_POST['rows'] ?? 24);
+        if ($cols < 2) $cols = 80;
+        if ($cols > 300) $cols = 300;
+        if ($rows < 2) $rows = 24;
+        if ($rows > 80) $rows = 80;
+        term_state_mutate($id, function (array $state) use ($cols, $rows): array {
+            $state['on'] = 1;
+            $state['dead'] = 0;
+            $state['cols'] = $cols;
+            $state['rows'] = $rows;
+            $state['out'] = '';
+            $state['inq'] = [];
+            return ['state' => $state, 'extra' => []];
+        });
+        out(['ok' => 1]);
     }
-    $state = json_decode((string) ($sv['term_state'] ?? ''), true);
-    if (!is_array($state)) {
-        $state = [];
+    if ($a === 'term_close') {
+        term_state_mutate($id, function (array $state): array {
+            $state['on'] = 0;
+            $state['inq'] = [];
+            return ['state' => $state, 'extra' => []];
+        });
+        out(['ok' => 1]);
     }
-    $jobId = random_int(1, 2147483646);
-    $state['job'] = ['id' => $jobId, 'cmd' => $cmd];
-    $db->prepare('UPDATE servers SET term_state = ? WHERE id = ?')->execute([
-        json_encode($state, JSON_UNESCAPED_UNICODE),
-        $id,
+    if ($a === 'term_size') {
+        $cols = (int) ($_POST['cols'] ?? 80);
+        $rows = (int) ($_POST['rows'] ?? 24);
+        if ($cols < 2) $cols = 2;
+        if ($cols > 300) $cols = 300;
+        if ($rows < 2) $rows = 2;
+        if ($rows > 80) $rows = 80;
+        term_state_mutate($id, function (array $state) use ($cols, $rows): array {
+            $state['cols'] = $cols;
+            $state['rows'] = $rows;
+            return ['state' => $state, 'extra' => []];
+        });
+        out(['ok' => 1]);
+    }
+    if ($a === 'term_in') {
+        $b = (string) ($_POST['b'] ?? '');
+        if ($b === '' || strlen($b) > 20000 || !preg_match('#^[A-Za-z0-9+/=]+$#', $b)) {
+            out(['ok' => 1]);
+        }
+        term_state_mutate($id, function (array $state) use ($b): array {
+            if (empty($state['on'])) {
+                return ['state' => $state, 'extra' => []];
+            }
+            $inq = is_array($state['inq'] ?? null) ? $state['inq'] : [];
+            $iid = (int) ($state['iid'] ?? 0) + 1;
+            $state['iid'] = $iid;
+            $inq[] = ['id' => $iid, 'b' => $b];
+            if (count($inq) > 40) {
+                $inq = array_slice($inq, -40);
+            }
+            $state['inq'] = $inq;
+            return ['state' => $state, 'extra' => []];
+        });
+        out(['ok' => 1]);
+    }
+    $pack = term_state_mutate($id, function (array $state): array {
+        $b = (string) ($state['out'] ?? '');
+        $state['out'] = '';
+        $dead = !empty($state['dead']) ? 1 : 0;
+        $state['dead'] = 0;
+        return ['state' => $state, 'extra' => [
+            'on' => !empty($state['on']) ? 1 : 0,
+            'b' => $b,
+            'dead' => $dead,
+            'beat' => (int) ($state['beat'] ?? 0),
+        ]];
+    });
+    out([
+        'ok' => 1,
+        'on' => (int) ($pack['on'] ?? 0),
+        'b' => (string) ($pack['b'] ?? ''),
+        'dead' => (int) ($pack['dead'] ?? 0),
+        'beat' => (int) ($pack['beat'] ?? 0),
     ]);
-    out(['ok' => 1, 'id' => $jobId]);
 }
 
 if ($a === 'watch') {

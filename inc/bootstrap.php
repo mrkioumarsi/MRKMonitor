@@ -532,6 +532,45 @@ function visit_stats(): array
     ];
 }
 
+function term_state_mutate(int $id, callable $fn): array
+{
+    $db = db();
+    $db->beginTransaction();
+    try {
+        $st = $db->prepare('SELECT term_state FROM servers WHERE id = ? FOR UPDATE');
+        $st->execute([$id]);
+        $sv = $st->fetch();
+        if (!$sv) {
+            $db->rollBack();
+            return ['missing' => 1];
+        }
+        $state = json_decode((string) ($sv['term_state'] ?? ''), true);
+        if (!is_array($state)) {
+            $state = [];
+        }
+        $pack = $fn($state);
+        if (!is_array($pack)) {
+            $pack = [];
+        }
+        $next = $pack['state'] ?? $state;
+        if (!is_array($next)) {
+            $next = [];
+        }
+        $db->prepare('UPDATE servers SET term_state = ? WHERE id = ?')->execute([
+            json_encode($next, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $id,
+        ]);
+        $db->commit();
+        $extra = $pack['extra'] ?? [];
+        return is_array($extra) ? $extra : [];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
 function log_path_ok(string $p): bool
 {
     return strlen($p) <= 240

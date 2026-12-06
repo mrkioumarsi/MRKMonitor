@@ -71,9 +71,12 @@ function agent_reply(array $sv, array $d, int $mon): void
         $reply['lg'] = $lg;
     }
     $termState = json_decode((string) ($sv['term_state'] ?? ''), true);
-    $termJob = is_array($termState) ? ($termState['job'] ?? null) : null;
-    if (is_array($termJob) && !empty($termJob['id']) && ($termJob['cmd'] ?? '') !== '') {
-        $reply['tm'] = ['id' => (int) $termJob['id'], 'b' => base64_encode((string) $termJob['cmd'])];
+    if (is_array($termState) && !empty($termState['on'])) {
+        $reply['tm'] = [
+            'on' => 1,
+            'cols' => (int) ($termState['cols'] ?? 80),
+            'rows' => (int) ($termState['rows'] ?? 24),
+        ];
     }
     out($reply);
 }
