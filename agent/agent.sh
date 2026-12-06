@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.46
+AGENT_VER=1.1.49
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -58,6 +58,8 @@ self_update() {
 }
 LOG_BODY=""
 LOG_DONE=0
+TERM_BODY=""
+TERM_DONE=0
 json_esc() {
   local s=$1
   s=${s//\\/\\\\}
@@ -67,18 +69,19 @@ json_esc() {
   printf '%s' "$s"
 }
 take_log() {
-  local raw id op p n f line esc sep count
+  local raw chunk id op p n f line esc sep count
   [ -f /var/lib/mrkmonitor/body.out ] || return 0
   IFS= read -r -d '' raw < /var/lib/mrkmonitor/body.out || true
   case "$raw" in
     *'"lg":'*) ;;
     *) return 0 ;;
   esac
-  id=${raw#*\"id\":}
+  chunk=${raw#*\"lg\":}
+  id=${chunk#*\"id\":}
   id=${id%%[^0-9]*}
   [ -n "$id" ] || return 0
   [ "$id" = "$LOG_DONE" ] && return 0
-  op=${raw#*\"op\":\"}
+  op=${chunk#*\"op\":\"}
   op=${op%%\"*}
   case "$op" in
     list|tail) ;;
@@ -103,9 +106,9 @@ take_log() {
     LOG_BODY="$LOG_BODY]}"
     return 0
   fi
-  p=${raw#*\"p\":\"}
+  p=${chunk#*\"p\":\"}
   p=${p%%\"*}
-  n=${raw#*\"n\":}
+  n=${chunk#*\"n\":}
   n=${n%%[^0-9]*}
   case "$n" in
     ''|*[!0-9]*) n=50 ;;
@@ -133,6 +136,57 @@ take_log() {
   done < <(tail -n "$n" -- "$p" 2>/dev/null || true)
   LOG_BODY="$LOG_BODY]}"
 }
+take_term() {
+  local raw chunk id b64 cmd tmp out code pid i
+  [ -f /var/lib/mrkmonitor/body.out ] || return 0
+  IFS= read -r -d '' raw < /var/lib/mrkmonitor/body.out || true
+  case "$raw" in
+    *'"tm":'*) ;;
+    *) return 0 ;;
+  esac
+  chunk=${raw#*\"tm\":}
+  id=${chunk#*\"id\":}
+  id=${id%%[^0-9]*}
+  [ -n "$id" ] || return 0
+  [ "$id" = "$TERM_DONE" ] && return 0
+  b64=${chunk#*\"b\":\"}
+  b64=${b64%%\"*}
+  TERM_DONE=$id
+  cmd=$(printf '%s' "$b64" | base64 -d 2>/dev/null || true)
+  if [ -z "$cmd" ]; then
+    TERM_BODY="{\"id\":$id,\"code\":1,\"b\":\"\"}"
+    return 0
+  fi
+  tmp=$(mktemp)
+  out=/var/lib/mrkmonitor/term.out
+  printf '%s\n' "$cmd" > "$tmp"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --signal=KILL 8s bash "$tmp" < /dev/null > "$out" 2>&1
+    code=$?
+  else
+    bash "$tmp" < /dev/null > "$out" 2>&1 &
+    pid=$!
+    i=0
+    code=0
+    while [ "$i" -lt 8 ]; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        code=$?
+        break
+      fi
+      sleep 1
+      i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -9 "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      code=124
+    fi
+  fi
+  rm -f "$tmp"
+  b64=$(head -c 32768 "$out" 2>/dev/null | base64 | tr -d '\n')
+  TERM_BODY="{\"id\":$id,\"code\":$code,\"b\":\"$b64\"}"
+}
 apply_reply() {
   local raw
   [ -f /var/lib/mrkmonitor/body.out ] || return 0
@@ -141,6 +195,7 @@ apply_reply() {
     *'"u":1'*) self_update ;;
   esac
   take_log
+  take_term
   case "$raw" in
     *'"m":0'*) quiet_loop ;;
   esac
@@ -153,14 +208,19 @@ quiet_loop() {
     if [ -n "$LOG_BODY" ]; then
       body="$body,\"log\":$LOG_BODY"
     fi
+    if [ -n "$TERM_BODY" ]; then
+      body="$body,\"term\":$TERM_BODY"
+    fi
     body="$body}"
     post "$body" >/dev/null || continue
     LOG_BODY=""
+    TERM_BODY=""
     raw=$(tr -d '\n\r ' < /var/lib/mrkmonitor/body.out)
     case "$raw" in
       *'"u":1'*) self_update ;;
     esac
     take_log
+    take_term
     case "$raw" in
       *'"m":0'*) ;;
       *) return 0 ;;
@@ -533,9 +593,13 @@ while true; do
   if [ -n "$LOG_BODY" ]; then
     JSON="$JSON,\"log\":$LOG_BODY"
   fi
+  if [ -n "$TERM_BODY" ]; then
+    JSON="$JSON,\"term\":$TERM_BODY"
+  fi
   JSON="$JSON}"
   if post "$JSON" >/dev/null; then
     LOG_BODY=""
+    TERM_BODY=""
     apply_reply
   fi
 done

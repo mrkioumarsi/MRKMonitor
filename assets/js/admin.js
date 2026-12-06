@@ -414,6 +414,10 @@ $(function () {
   let logShown = 0;
   let logOpen = false;
   let logWant = 0;
+  let termOpen = false;
+  let termWait = 0;
+  let termWant = 0;
+  let termShown = 0;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -807,6 +811,20 @@ $(function () {
     if (logWait) $('#log-status').text('Waiting for the agent…');
     else if ($('#log-status').text() === 'Waiting for the agent…') $('#log-status').text('');
   }
+  function paintTerm(s) {
+    if (!$('#term-view').length) return;
+    const done = s.term && typeof s.term === 'object' ? s.term : null;
+    if (termWait > 0 && done && done.id === termWait) termWait = 0;
+    const show = termOpen && termWait === 0 && done && done.id === termWant;
+    $('#term-pane').prop('hidden', !show);
+    if (show && done.id !== termShown) {
+      termShown = done.id;
+      $('#term-code').text(String(done.code == null ? 0 : done.code));
+      $('#term-view').text(done.text ? done.text : '(no output)');
+    }
+    if (termWait) $('#term-status').text('Running…');
+    else if ($('#term-status').text() === 'Running…') $('#term-status').text('');
+  }
   function paintAgent(s) {
     const $v = $('#agent-ver');
     if (!$v.length) return;
@@ -838,7 +856,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2><p class="partlead">Runs one command on the server when you ask. It stops after 8 seconds.</p><div class="termbar"><input id="term-cmd" type="text" dir="ltr" spellcheck="false" autocomplete="off" placeholder="ls -la"><button class="btn" type="button" id="term-run">Run</button></div><p class="muted" id="term-status"></p><div class="termpane" id="term-pane" hidden><div class="termhead">Exit <b id="term-code">0</b></div><pre class="logview" id="term-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -846,6 +864,27 @@ $(function () {
         + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
         + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="moncard" id="moncard"><span class="monico"><i class="fa-solid fa-signal" id="mon-ico"></i></span><div class="moncopy"><b id="mon-state">On</b><p id="mon-note">Live readings are on.</p></div><label class="sw monsw"><input type="checkbox" id="mon" checked><i></i></label></div><p class="partlead">The agent stays installed until you run the uninstall command.</p><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
       $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
+      const runTerm = () => {
+        const cmd = ($('#term-cmd').val() || '').trim();
+        if (!cmd || !cfg.id) {
+          $('#term-status').text('Enter a command.');
+          return;
+        }
+        termOpen = true;
+        termShown = 0;
+        termWant = 0;
+        termWait = -1;
+        $('#term-status').text('Running…');
+        api({ action: 'term', id: cfg.id, cmd: cmd }).done(r => {
+          termWait = r.id || 0;
+          termWant = termWait;
+        }).fail(() => {
+          termWait = 0;
+          $('#term-status').text('Could not run the command');
+        });
+      };
+      $('#term-run').on('click', runTerm);
+      $('#term-cmd').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runTerm(); } });
       const openTypedLog = () => askLog('tail', $('#log-path').val());
       $('#log-open').on('click', openTypedLog);
       $('#log-path').on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); openTypedLog(); } });
@@ -936,6 +975,7 @@ $(function () {
     paintAgent(s);
     paintMon(s);
     paintLog(s);
+    paintTerm(s);
     showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');

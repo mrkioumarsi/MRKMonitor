@@ -70,6 +70,11 @@ function agent_reply(array $sv, array $d, int $mon): void
         }
         $reply['lg'] = $lg;
     }
+    $termState = json_decode((string) ($sv['term_state'] ?? ''), true);
+    $termJob = is_array($termState) ? ($termState['job'] ?? null) : null;
+    if (is_array($termJob) && !empty($termJob['id']) && ($termJob['cmd'] ?? '') !== '') {
+        $reply['tm'] = ['id' => (int) $termJob['id'], 'b' => base64_encode((string) $termJob['cmd'])];
+    }
     out($reply);
 }
 
@@ -131,6 +136,38 @@ function accept_log(array $sv, array $d): array
     $json = json_encode($state, JSON_UNESCAPED_UNICODE);
     db()->prepare('UPDATE servers SET log_state = ? WHERE id = ?')->execute([$json, (int) $sv['id']]);
     $sv['log_state'] = $json;
+    return $sv;
+}
+
+function accept_term(array $sv, array $d): array
+{
+    if (!isset($d['term']) || !is_array($d['term'])) {
+        return $sv;
+    }
+    $state = json_decode((string) ($sv['term_state'] ?? ''), true);
+    if (!is_array($state)) {
+        $state = [];
+    }
+    $job = $state['job'] ?? null;
+    $lid = (int) ($d['term']['id'] ?? 0);
+    if (!is_array($job) || $lid < 1 || $lid !== (int) ($job['id'] ?? 0)) {
+        return $sv;
+    }
+    $text = base64_decode((string) ($d['term']['b'] ?? ''), true);
+    if (!is_string($text)) {
+        $text = '';
+    }
+    $text = str_replace("\0", '', substr($text, 0, 32768));
+    $state['done'] = [
+        'id' => $lid,
+        'cmd' => substr((string) ($job['cmd'] ?? ''), 0, 800),
+        'code' => (int) ($d['term']['code'] ?? 0),
+        'text' => $text,
+    ];
+    unset($state['job']);
+    $json = json_encode($state, JSON_UNESCAPED_UNICODE);
+    db()->prepare('UPDATE servers SET term_state = ? WHERE id = ?')->execute([$json, (int) $sv['id']]);
+    $sv['term_state'] = $json;
     return $sv;
 }
 
@@ -197,7 +234,7 @@ if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, $key), $sign)) {
     out(['error' => 'bad signature'], 403);
 }
 
-$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch, mon, log_state FROM servers WHERE api_key = ?');
+$st = db()->prepare('SELECT id, interval_sec, last_seen, ingest_ts, svc_watch, mon, log_state, term_state FROM servers WHERE api_key = ?');
 $st->execute([$key]);
 $sv = $st->fetch();
 if (!$sv) {
@@ -206,6 +243,7 @@ if (!$sv) {
 $mon = (int) ($sv['mon'] ?? 1) === 0 ? 0 : 1;
 try {
     $sv = accept_log($sv, $d);
+    $sv = accept_term($sv, $d);
 } catch (Throwable $e) {
 }
 if ($ts <= (int) $sv['ingest_ts']) {

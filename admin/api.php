@@ -143,6 +143,9 @@ if ($a === 'detail') {
     $logState = json_decode((string) ($sv['log_state'] ?? ''), true);
     $row['log'] = is_array($logState) && is_array($logState['done'] ?? null) ? $logState['done'] : null;
     $row['log_wait'] = is_array($logState) && is_array($logState['job'] ?? null) ? (int) $logState['job']['id'] : 0;
+    $termState = json_decode((string) ($sv['term_state'] ?? ''), true);
+    $row['term'] = is_array($termState) && is_array($termState['done'] ?? null) ? $termState['done'] : null;
+    $row['term_wait'] = is_array($termState) && is_array($termState['job'] ?? null) ? (int) $termState['job']['id'] : 0;
     if ($row['status'] === 'off' || $row['status'] === 'stopped') {
         foreach ($points as $i => $p) {
             $points[$i]['cpu'] = 0;
@@ -428,6 +431,32 @@ if ($a === 'log') {
         ? ['id' => $jobId, 'op' => 'list']
         : ['id' => $jobId, 'op' => 'tail', 'path' => $path, 'n' => $n];
     $db->prepare('UPDATE servers SET log_state = ? WHERE id = ?')->execute([
+        json_encode($state, JSON_UNESCAPED_UNICODE),
+        $id,
+    ]);
+    out(['ok' => 1, 'id' => $jobId]);
+}
+
+if ($a === 'term') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $st = $db->prepare('SELECT id, term_state FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    $sv = $st->fetch();
+    if (!$sv) {
+        out(['error' => 'Not found'], 404);
+    }
+    $cmd = str_replace("\0", '', (string) ($_POST['cmd'] ?? ''));
+    $cmd = trim($cmd);
+    if ($cmd === '' || strlen($cmd) > 800) {
+        out(['error' => 'Enter a command'], 400);
+    }
+    $state = json_decode((string) ($sv['term_state'] ?? ''), true);
+    if (!is_array($state)) {
+        $state = [];
+    }
+    $jobId = random_int(1, 2147483646);
+    $state['job'] = ['id' => $jobId, 'cmd' => $cmd];
+    $db->prepare('UPDATE servers SET term_state = ? WHERE id = ?')->execute([
         json_encode($state, JSON_UNESCAPED_UNICODE),
         $id,
     ]);
