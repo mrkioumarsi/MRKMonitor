@@ -1197,8 +1197,7 @@ $(function () {
           $('<code class="sel">').text(cmd),
           $('<button class="btn" type="button" id="add-copy">').text('Copy'),
           $('<div class="btns">').append(
-            $('<button class="btn" type="button" id="add-go">').text('Open server'),
-            $('<button class="btn" type="button" id="add-hide">').text('Hide')
+            $('<button class="btn add-save" type="button" id="add-go">').text('Open server')
           )
         );
         watchNew(r.id);
@@ -1215,7 +1214,6 @@ $(function () {
       const id = $sheet.data('newid');
       if (id) location.href = 'server.php?id=' + id;
     });
-    $sheet.on('click', '#add-hide', closeAdd);
     $('body').append($back, $sheet);
   }
   function addBox() {
