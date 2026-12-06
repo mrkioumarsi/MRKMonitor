@@ -87,7 +87,7 @@ $(function () {
   const bar = (label, p, extra) => '<div class="meter"><div class="t"><span>' + label + '</span><span>' + (extra || (p + '%')) + '</span></div><div class="b"><i class="' + (p >= 90 ? 'c' : p >= 75 ? 'w' : '') + '" style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div></div>';
   const AV = { online: 'Available', off: 'Offline', stopped: 'Stopped', down: 'Unreachable', pending: 'Waiting' };
   const installCmd = (base, key) => 'curl -fsSL "' + base + '/agent/setup.php?key=' + key + '&every=2" | sudo bash';
-  const agentCmds = 'sudo mrkmonitor --status\nsudo mrkmonitor --update\nsudo mrkmonitor --uninstall\nsudo mrkmonitor --stop\nsudo mrkmonitor --start';
+  const agentCmdBase = ['sudo mrkmonitor --status', 'sudo mrkmonitor --update', 'sudo mrkmonitor --uninstall', 'sudo mrkmonitor --stop', 'sudo mrkmonitor --start'];
   function copyText(text) {
     const ok = () => toast('Copied');
     if (navigator.clipboard && window.isSecureContext) {
@@ -404,6 +404,11 @@ $(function () {
 
   let current = null;
   let viewGen = 0;
+  let svcManage = false;
+  let svcSig = '';
+  let watchHold = null;
+  let watchReq = 0;
+  let srvTab = 'svc';
   function syncInstall() {
     const key = ($('#skey').text() || '').trim();
     const base = (current && current.base) || '';
@@ -558,14 +563,91 @@ $(function () {
     $u.data({ base: s.m.uptime, seen: s.last_seen, st: 'online' }).text(uptime(s.m.uptime, s.last_seen));
     $seen.text('Last report ' + ago(s.last_seen));
   }
+  function sameList(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  function showTab(k) {
+    srvTab = k;
+    $('#tabs button').each(function () {
+      const on = $(this).attr('data-tab') === k;
+      $(this).toggleClass('on', on).attr('aria-selected', on ? 'true' : 'false');
+    });
+    $('.tabpane').each(function () {
+      if (this.id === 'pane-' + k) $(this).removeAttr('hidden');
+      else $(this).attr('hidden', true);
+    });
+  }
+  function paintCmds() {
+    const key = ($('#skey').text() || '').trim();
+    const lines = agentCmdBase.slice();
+    lines.splice(2, 0, 'sudo mrkmonitor --newkey ' + key);
+    const $box = $('#ocmds');
+    if ($box.children().length !== lines.length) {
+      $box.empty();
+      lines.forEach(line => {
+        $box.append($('<div class="cmdrow">').append(
+          $('<code class="sel">').text(line),
+          $('<button class="btn" type="button">').attr('aria-label', 'Copy').html('<i class="fa-solid fa-copy"></i>').on('click', function () {
+            copyText($(this).siblings('code').text());
+          })
+        ));
+      });
+      return;
+    }
+    $box.children().each(function (i) { $(this).children('code').text(lines[i]); });
+  }
+  function saveWatch(names) {
+    const req = ++watchReq;
+    watchHold = names.slice();
+    api({ action: 'watch', id: cfg.id, names: names.join(',') }).done(() => {
+      if (req !== watchReq) return;
+      if (current) current.watch = names.slice();
+    }).fail(() => {
+      if (req !== watchReq) return;
+      watchHold = null;
+      svcSig = '';
+      if (current) paintSvc(current);
+    });
+  }
   function paintSvc(s) {
-    const failed = s.status === 'down' || s.status === 'pending' || !s.m ? [] : (s.failed || []);
-    const services = s.status === 'down' || s.status === 'pending' || !s.m ? [] : (s.services || []);
-    $('#m-svc-n').text(String(services.length));
-    $('#m-fail').text(String(failed.length));
-    $('#svc').html(failed.map(x => '<span class="f">' + esc(x) + '</span>').join('') + services.map(x => '<span>' + esc(x) + '</span>').join(''));
-    const note = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : (services.length || failed.length ? '' : 'No services reported'));
+    const blank = s.status === 'down' || s.status === 'pending' || !s.m;
+    const failed = blank ? [] : (s.failed || []);
+    const services = blank ? [] : (s.services || []);
+    const serverWatch = Array.isArray(s.watch) ? s.watch : [];
+    if (watchHold && sameList(watchHold, serverWatch)) watchHold = null;
+    const watch = watchHold ? watchHold : (Array.isArray(s.watch) ? s.watch : null);
+    const shownS = watch ? services.filter(x => watch.indexOf(x) >= 0) : services;
+    const shownF = watch ? failed.filter(x => watch.indexOf(x) >= 0) : failed;
+    $('#m-svc-n').text(String(shownS.length));
+    $('#m-fail').text(String(shownF.length));
+    $('#svc').html(shownF.map(x => '<span class="f">' + esc(x) + '</span>').join('') + shownS.map(x => '<span>' + esc(x) + '</span>').join(''));
+    const note = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : (shownS.length || shownF.length ? '' : (services.length || failed.length ? 'No services selected' : 'No services reported')));
     $('#svc-empty').text(note);
+    const all = [];
+    failed.forEach(x => { if (all.indexOf(x) < 0) all.push(x); });
+    services.forEach(x => { if (all.indexOf(x) < 0) all.push(x); });
+    const sig = (svcManage ? '1' : '0') + '\0' + failed.join('\n') + '\0' + services.join('\n') + '\0' + (watch ? watch.join('\n') : '*');
+    if (sig !== svcSig) {
+      svcSig = sig;
+      const $box = $('#svc-pick').empty();
+      if (!all.length) {
+        const pickNote = s.status === 'down' ? 'Unreachable' : (!s.m ? 'Waiting for the first report' : 'No services reported');
+        $box.append($('<p class="muted">').text(pickNote));
+      }
+      all.forEach(name => {
+        const on = !watch || watch.indexOf(name) >= 0;
+        $box.append($('<label class="sw svcsw">').toggleClass('fail', failed.indexOf(name) >= 0).append(
+          $('<input type="checkbox">').prop('checked', on).attr('data-unit', name),
+          $('<i>'),
+          $('<span>').text(name)
+        ));
+      });
+    }
+    $('#svc-manage').text(svcManage ? 'Done' : 'Manage').toggleClass('on', svcManage);
+    $('#svc, #svc-empty').toggle(!svcManage);
+    $('#svc-pick').toggleClass('on', svcManage);
   }
   function paintServer(s) {
     current = s;
@@ -573,17 +655,28 @@ $(function () {
     if (!$('#srv').length) {
       $('#main').html('<article class="glass pad" id="srv"><div id="sbody"></div></article>'
         + '<article class="glass pad part"><h2>Uptime</h2><p class="upbig" id="m-up">—</p><p class="muted" id="m-seen"></p></article>'
-        + '<article class="glass pad part"><h2>Services</h2><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p></article>'
-        + '<article class="glass pad part" id="ops"><h2>Agent</h2>'
+        + '<div class="tabs" id="tabs" role="tablist">'
+        + '<button type="button" class="on" data-tab="svc" role="tab" aria-selected="true">Services</button>'
+        + '<button type="button" data-tab="term" role="tab" aria-selected="false">Terminal</button>'
+        + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
+        + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
+        + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><h2>Terminal</h2></article>'
+        + '<article class="glass pad part tabpane" id="pane-agent" hidden><h2>Agent</h2><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds.</p>'
         + '<span class="ops-k">Install</span><div class="copyline"><code class="sel" id="icmd"></code><button class="btn" type="button" id="icopy"><i class="fa-solid fa-copy"></i> Copy</button></div>'
         + '<span class="ops-k">API key</span><div class="copyline"><code class="sel" id="skey"></code><button class="btn" type="button" id="kcopy"><i class="fa-solid fa-copy"></i> Copy</button><button class="btn" type="button" id="rekey">New key</button></div>'
-        + '<span class="ops-k">Commands</span><div id="ocmds"></div>'
-        + '<div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
-      agentCmds.split('\n').forEach(line => {
-        $('#ocmds').append($('<div class="cmdrow">').append(
-          $('<code class="sel">').text(line),
-          $('<button class="btn" type="button">').attr('aria-label', 'Copy').html('<i class="fa-solid fa-copy"></i>').on('click', () => copyText(line))
-        ));
+        + '<span class="ops-k">Commands</span><div id="ocmds"></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-manage" hidden><h2>Manage server</h2><div class="danger"><button class="btn red" id="del" type="button">Delete server</button></div></article>');
+      $('#tabs').on('click', 'button', function () { showTab($(this).attr('data-tab')); });
+      $('#svc-manage').on('click', () => {
+        svcManage = !svcManage;
+        svcSig = '';
+        if (current) paintSvc(current);
+      });
+      $('#svc-pick').on('change', 'input', function () {
+        const names = [];
+        $('#svc-pick input').each(function () { if (this.checked) names.push($(this).attr('data-unit')); });
+        saveWatch(names);
       });
       $('#icopy').on('click', () => copyText($('#icmd').text()));
       $('#kcopy').on('click', () => copyText($('#skey').text()));
@@ -596,10 +689,11 @@ $(function () {
           current.interval_sec = r.interval || current.interval_sec;
           $('#skey').text(r.key || '');
           syncInstall();
-          toast('API key changed. The install command now uses the new key.');
+          paintCmds();
+          toast('API key changed. Run the new-key command on the server.');
         });
         if (cfg.totp) askCode('New API key', (code, $box) => run(code).done(() => $box.remove()));
-        else if (confirm('Generate a new API key? The current agent stops until you install it again.')) run('');
+        else if (confirm('Generate a new API key? On the server, run the new-key command with this key.')) run('');
       });
       $('#del').on('click', () => {
         const run = code => api({ action: 'delete', id: cfg.id, code: code || '' }).done(() => { location.href = './'; });
@@ -612,6 +706,8 @@ $(function () {
     $('#sos').text([s.os || s.os_family || '', s.ip || ''].filter(Boolean).join(' · '));
     $('#skey').text(s.key || '');
     syncInstall();
+    paintCmds();
+    showTab(srvTab);
     if (!$('#trend').length) $('#sbody').html(liveBody());
     $('#trendwait').toggleClass('on', !m && s.status !== 'down');
     paintUptime(s);

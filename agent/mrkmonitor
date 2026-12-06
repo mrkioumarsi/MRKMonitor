@@ -36,7 +36,7 @@ command -v systemctl >/dev/null || { echo "systemd is required."; exit 1; }
 command -v curl >/dev/null || { echo "curl is required."; exit 1; }
 
 usage() {
-  echo "Usage: mrkmonitor --status | --update | --uninstall | --stop | --start"
+  echo "Usage: mrkmonitor --status | --update | --newkey API_KEY | --uninstall | --stop | --start"
   exit 1
 }
 
@@ -137,7 +137,27 @@ enable_shutdown() {
   systemctl start mrkmonitor-shutdown >/dev/null 2>&1 || true
 }
 
-[ $# -eq 1 ] || usage
+apply_key() {
+  local new="$1" tmp every
+  printf '%s' "$new" | grep -Eq '^[0-9a-fA-F]{48}$' || { echo "The API key must be 48 hex characters."; exit 1; }
+  new=$(printf '%s' "$new" | tr 'A-F' 'a-f')
+  load_conf
+  every=${EVERY:-2}
+  tmp=$(mktemp)
+  umask 077
+  printf 'BASE=%q\nKEY=%q\nEVERY=%q\n' "$BASE" "$new" "$every" > "$tmp"
+  install -m 600 "$tmp" "$CONF"
+  rm -f "$tmp"
+  systemctl try-restart mrkmonitor >/dev/null 2>&1 || true
+  echo "API key updated."
+  show_status
+}
+
+if [ "${1:-}" = "--newkey" ]; then
+  [ $# -eq 2 ] || { echo "Usage: mrkmonitor --newkey API_KEY"; exit 1; }
+else
+  [ $# -eq 1 ] || usage
+fi
 case "$1" in
   --update|--reinstall)
     load_conf
@@ -154,6 +174,9 @@ case "$1" in
   --status)
     load_conf
     show_status
+    ;;
+  --newkey)
+    apply_key "$2"
     ;;
   --uninstall)
     systemctl disable --now mrkmonitor-shutdown >/dev/null 2>&1 || true

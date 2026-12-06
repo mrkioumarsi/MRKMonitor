@@ -258,7 +258,23 @@ html[data-theme=dark] canvas.trend { border: 0 }
 .trendtip i { width: 8px; height: 8px; border-radius: 50%; flex: none }
 .trendtip b { margin-inline-start: auto; font-weight: 700 }
 #srv { margin-bottom: 20px }
-.part h2 { font-size: 1rem; margin: 0 0 10px }
+.part { margin-bottom: 20px }
+.part h2, .tabhead h2 { font-size: 1.05rem; font-weight: 700; line-height: 1.25; letter-spacing: 0; margin: 0 0 10px }
+.tabs { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 0 14px; padding: 4px; background: var(--card); border: 1px solid var(--bd); border-radius: 16px; box-shadow: var(--sh) }
+.tabs::-webkit-scrollbar { height: 0; display: none }
+.tabs button { flex: 0 0 auto; border: 0; background: transparent; color: var(--mut); font: inherit; font-size: .92rem; font-weight: 700; line-height: 1.2; padding: 8px 14px; border-radius: 12px; cursor: pointer; white-space: nowrap }
+.tabs button.on { color: #fff; background: linear-gradient(135deg, var(--ac), var(--ac2)) }
+.tabhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px }
+.tabhead h2 { margin: 0 }
+.tabhead .btn { min-height: 34px; padding: 0 12px; font-size: .85rem; font-weight: 700 }
+#svc-manage.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--ac), var(--ac2)) }
+.partlead { margin: -2px 0 12px; color: var(--mut); font-size: .9rem }
+#svc-pick { display: none; max-height: 420px; overflow: auto }
+#svc-pick.on { display: block }
+#svc-pick .svcsw { margin: 0; padding: 8px 2px; border-bottom: 1px solid var(--bd) }
+#svc-pick .svcsw span { flex: 1; min-width: 0; font-size: .92rem; font-weight: 600; direction: ltr; text-align: start; overflow-wrap: anywhere }
+#svc-pick .svcsw.fail span { color: var(--bad) }
+#pane-manage .danger { margin-top: 0; padding-top: 0; border-top: 0 }
 .upbig { margin: 0; font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em }
 .upbig.bad { color: var(--bad) }
 .upbig.warn { color: var(--warn) }

@@ -130,6 +130,13 @@ if ($a === 'detail') {
     $failRaw = (string) ($sv['failed'] ?? '');
     $row['services'] = $svcRaw !== '' ? (json_decode($svcRaw, true) ?: []) : ($m ? (json_decode((string) $m['services'], true) ?: []) : []);
     $row['failed'] = $failRaw !== '' ? (json_decode($failRaw, true) ?: []) : ($m ? (json_decode((string) $m['failed'], true) ?: []) : []);
+    $watchRaw = $sv['svc_watch'] ?? null;
+    if ($watchRaw === null || $watchRaw === '') {
+        $row['watch'] = null;
+    } else {
+        $decodedWatch = json_decode((string) $watchRaw, true);
+        $row['watch'] = is_array($decodedWatch) ? array_values($decodedWatch) : null;
+    }
     if ($row['status'] === 'off' || $row['status'] === 'stopped') {
         foreach ($points as $i => $p) {
             $points[$i]['cpu'] = 0;
@@ -364,6 +371,30 @@ if ($a === 'add') {
 
 if ($a === 'interval') {
     $db->prepare('UPDATE servers SET interval_sec = 2 WHERE id = ?')->execute([(int) ($_POST['id'] ?? 0)]);
+    out(['ok' => 1]);
+}
+
+if ($a === 'watch') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $st = $db->prepare('SELECT id FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    if (!$st->fetch()) {
+        out(['error' => 'Not found'], 404);
+    }
+    $names = [];
+    foreach (explode(',', (string) ($_POST['names'] ?? '')) as $bit) {
+        $n = trim($bit);
+        if ($n !== '' && preg_match('/^[A-Za-z0-9_.:@+-]+$/', $n) && !in_array($n, $names, true)) {
+            $names[] = $n;
+        }
+    }
+    if (count($names) > 400) {
+        $names = array_slice($names, 0, 400);
+    }
+    $db->prepare('UPDATE servers SET svc_watch = ? WHERE id = ?')->execute([
+        json_encode($names, JSON_UNESCAPED_UNICODE),
+        $id,
+    ]);
     out(['ok' => 1]);
 }
 
