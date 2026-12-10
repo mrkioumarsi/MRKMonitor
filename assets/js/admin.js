@@ -423,7 +423,9 @@ $(function () {
   let termFilled = false;
   let termEdit = false;
   let termKnown = false;
-  let termSendChain = Promise.resolve();
+  let termBuf = '';
+  let termBusy = false;
+  let termWait = 0;
   let termLatch = { ctrl: false, alt: false, shift: false };
   let termHoldWait = 0;
   let termHoldTimer = 0;
@@ -855,11 +857,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=66';
+      css.href = 'assets/vendor/xterm.css?v=67';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=66').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=66'));
+    return loadScript('assets/vendor/xterm.js?v=67').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=67'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
@@ -868,10 +870,20 @@ $(function () {
   }
   function termSend(data) {
     if (!termLive || !cfg.id || data == null || data === '') return;
-    const body = bytesB64(data);
-    termSendChain = termSendChain.then(() => new Promise(resolve => {
-      api({ action: 'term_in', id: cfg.id, b: body }, { quiet: true }).always(() => resolve());
-    })).catch(() => {});
+    termBuf += data;
+    if (termBusy || termWait) return;
+    termWait = setTimeout(termFlush, 16);
+  }
+  function termFlush() {
+    termWait = 0;
+    if (termBusy || !termBuf || !termLive || !cfg.id) return;
+    termBusy = true;
+    const body = bytesB64(termBuf);
+    termBuf = '';
+    api({ action: 'term_in', id: cfg.id, b: body }, { quiet: true }).always(() => {
+      termBusy = false;
+      if (termBuf) termFlush();
+    });
   }
   function paintLatch() {
     ['ctrl', 'alt', 'shift'].forEach(k => {
@@ -1092,7 +1104,7 @@ $(function () {
       try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
       termStatus(msg);
     });
-    if (!termTimer) termTimer = setInterval(pullTerm, 80);
+    if (!termTimer) termTimer = setInterval(pullTerm, 40);
   }
   function closeTerm() {
     termLive = false;
@@ -1224,7 +1236,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><div class="termtop"><button class="btn" type="button" id="term-close" hidden>Disconnect</button><button class="btn termfull" type="button" id="term-full" aria-pressed="false">Full screen</button></div></div><div class="termstage" id="term-stage"><div id="term-screen"></div><div class="termidle" id="term-idle"><div class="termhost" id="term-form" hidden><input id="term-user" type="text" dir="ltr" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="User"><div class="termpair"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><textarea id="term-key" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SSH private key" rows="4"></textarea></div><input id="term-host" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" inputmode="numeric" dir="ltr" placeholder="Port" value="22"><button class="btn pri" type="button" id="term-connect">Connect</button><button class="btn pri" type="button" id="term-done" hidden>Done</button></div><div class="termidle-btns" id="term-idle-btns"><button class="btn pri" type="button" id="term-reconnect">Connect</button><button class="btn" type="button" id="term-edit">Edit host</button></div><p class="muted" id="term-status"></p></div></div><div class="termkeys" id="term-keys"><button type="button" id="term-keys-toggle" aria-expanded="false" aria-controls="term-scroll">Keys</button><div class="termscroll" id="term-scroll" hidden><button type="button" data-k="esc">Esc</button><button type="button" data-k="tab">Tab</button><button type="button" data-k="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-k="alt" aria-pressed="false">Alt</button><button type="button" data-k="shift" aria-pressed="false">Shift</button><button type="button" data-k="intr">Ctrl+C</button><button type="button" data-k="bs" aria-label="Backspace">⌫</button><button type="button" data-k="del">Del</button><button type="button" data-k="enter">Enter</button><button type="button" data-k="up" aria-label="Up">↑</button><button type="button" data-k="down" aria-label="Down">↓</button><button type="button" data-k="left" aria-label="Left">←</button><button type="button" data-k="right" aria-label="Right">→</button><button type="button" data-k="home">Home</button><button type="button" data-k="end">End</button><button type="button" data-k="pgup">PgUp</button><button type="button" data-k="pgdn">PgDn</button><button type="button" data-k="f1">F1</button><button type="button" data-k="f2">F2</button><button type="button" data-k="f3">F3</button><button type="button" data-k="f4">F4</button><button type="button" data-k="f5">F5</button><button type="button" data-k="f6">F6</button><button type="button" data-k="f7">F7</button><button type="button" data-k="f8">F8</button><button type="button" data-k="f9">F9</button><button type="button" data-k="f10">F10</button><button type="button" data-k="f11">F11</button><button type="button" data-k="f12">F12</button></div></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><div class="termtop"><button class="btn" type="button" id="term-close" hidden>Disconnect</button><button class="btn termfull" type="button" id="term-full" aria-pressed="false">Full screen</button></div></div><div class="termstage" id="term-stage"><div id="term-screen"></div><div class="termidle" id="term-idle"><div class="termhost" id="term-form" hidden><input id="term-user" type="text" dir="ltr" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="User"><div class="termpair"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><textarea id="term-key" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SSH private key" rows="4"></textarea></div><input id="term-host" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" inputmode="numeric" dir="ltr" placeholder="Port" value="22"><button class="btn pri" type="button" id="term-connect">Connect</button><button class="btn pri" type="button" id="term-done" hidden>Done</button></div><div class="termidle-btns" id="term-idle-btns"><button class="btn pri" type="button" id="term-reconnect">Connect</button><button class="btn" type="button" id="term-edit">Edit host</button></div><p class="muted" id="term-status"></p></div></div><div class="termkeys" id="term-keys"><button type="button" id="term-keys-toggle" aria-expanded="false" aria-controls="term-scroll">Keys</button><div class="termscroll" id="term-scroll" hidden><button type="button" data-tone="edit" data-k="esc">Esc</button><button type="button" data-tone="edit" data-k="tab">Tab</button><button type="button" data-tone="mod" data-k="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-tone="mod" data-k="alt" aria-pressed="false">Alt</button><button type="button" data-tone="mod" data-k="shift" aria-pressed="false">Shift</button><button type="button" data-tone="bad" data-k="intr">Ctrl+C</button><button type="button" data-tone="edit" data-k="bs" aria-label="Backspace">⌫</button><button type="button" data-tone="edit" data-k="del">Del</button><button type="button" data-tone="go" data-k="enter">Enter</button><button type="button" data-tone="nav" data-k="up" aria-label="Up">↑</button><button type="button" data-tone="nav" data-k="down" aria-label="Down">↓</button><button type="button" data-tone="nav" data-k="left" aria-label="Left">←</button><button type="button" data-tone="nav" data-k="right" aria-label="Right">→</button><button type="button" data-tone="nav" data-k="home">Home</button><button type="button" data-tone="nav" data-k="end">End</button><button type="button" data-tone="nav" data-k="pgup">PgUp</button><button type="button" data-tone="nav" data-k="pgdn">PgDn</button><button type="button" data-tone="fn" data-k="f1">F1</button><button type="button" data-tone="fn" data-k="f2">F2</button><button type="button" data-tone="fn" data-k="f3">F3</button><button type="button" data-tone="fn" data-k="f4">F4</button><button type="button" data-tone="fn" data-k="f5">F5</button><button type="button" data-tone="fn" data-k="f6">F6</button><button type="button" data-tone="fn" data-k="f7">F7</button><button type="button" data-tone="fn" data-k="f8">F8</button><button type="button" data-tone="fn" data-k="f9">F9</button><button type="button" data-tone="fn" data-k="f10">F10</button><button type="button" data-tone="fn" data-k="f11">F11</button><button type="button" data-tone="fn" data-k="f12">F12</button></div></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -1267,13 +1279,25 @@ $(function () {
       $('#term-scroll').on('pointerdown', 'button[data-k]', function (e) {
         const k = $(this).attr('data-k');
         if (!k) return;
-        const rec = { k: k, x: e.clientX, y: e.clientY, moved: false, timer: 0, armed: false };
+        const rec = { k: k, x: e.clientX, y: e.clientY, moved: false, timer: 0, sent: false };
         if (k === 'ctrl' || k === 'alt' || k === 'shift') {
           rec.timer = setTimeout(() => {
-            rec.armed = true;
+            if (rec.moved) return;
+            rec.sent = true;
             termLatch[k] = !termLatch[k];
             paintLatch();
           }, 1000);
+        } else {
+          rec.timer = setTimeout(() => {
+            if (rec.moved || rec.sent) return;
+            rec.sent = true;
+            termSend(termSeq(k));
+            termLatch.ctrl = false;
+            termLatch.alt = false;
+            termLatch.shift = false;
+            paintLatch();
+            focusTerm();
+          }, 40);
         }
         termDowns[e.pointerId] = rec;
       });
@@ -1289,10 +1313,17 @@ $(function () {
         const d = termDowns[e.pointerId];
         if (!d) return;
         delete termDowns[e.pointerId];
+        if (d.k === 'ctrl' || d.k === 'alt' || d.k === 'shift') {
+          if (!d.sent && d.timer) clearTimeout(d.timer);
+          return;
+        }
         if (d.timer) clearTimeout(d.timer);
-        if (d.k === 'ctrl' || d.k === 'alt' || d.k === 'shift' || d.moved) return;
+        if (d.moved || d.sent) return;
+        d.sent = true;
         termSend(termSeq(d.k));
-        ['ctrl', 'alt', 'shift'].forEach(m => { termLatch[m] = false; });
+        termLatch.ctrl = false;
+        termLatch.alt = false;
+        termLatch.shift = false;
         paintLatch();
         focusTerm();
       });
