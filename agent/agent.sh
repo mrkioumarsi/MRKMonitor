@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.60
+AGENT_VER=1.1.62
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -62,6 +62,14 @@ LOG_DONE=0
 TERM_PID=""
 TERM_N=0
 TERM_IID=0
+TERM_LOOP=""
+start_term() {
+  if [ -n "$TERM_LOOP" ] && kill -0 "$TERM_LOOP" 2>/dev/null; then
+    return 0
+  fi
+  term_live &
+  TERM_LOOP=$!
+}
 json_esc() {
   local s=$1
   s=${s//\\/\\\\}
@@ -431,7 +439,7 @@ apply_reply() {
   esac
   take_log
   case "$raw" in
-    *'"tm":{"on":1'*) term_live ;;
+    *'"tm":{"on":1'*) start_term ;;
   esac
   case "$raw" in
     *'"m":0'*) quiet_loop ;;
@@ -454,7 +462,7 @@ quiet_loop() {
     esac
     take_log
     case "$raw" in
-      *'"tm":{"on":1'*) term_live; return 0 ;;
+      *'"tm":{"on":1'*) start_term; return 0 ;;
     esac
     case "$raw" in
       *'"m":0'*) ;;
