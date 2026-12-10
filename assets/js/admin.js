@@ -421,12 +421,14 @@ $(function () {
   let termPulling = false;
   let termNote = '';
   let termFilled = false;
+  let termMini = false;
   let termSendChain = Promise.resolve();
   let termLatch = { ctrl: false, alt: false, shift: false };
   let termHoldWait = 0;
   let termHoldTimer = 0;
   let termLayTimer = 0;
   let termLayoutBound = false;
+  let termDrag = null;
   let svcSig = '';
   let svcPickSig = '';
   let svcDrag = null;
@@ -852,11 +854,11 @@ $(function () {
     if (!document.querySelector('link[data-xterm]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'assets/vendor/xterm.css?v=63';
+      css.href = 'assets/vendor/xterm.css?v=64';
       css.setAttribute('data-xterm', '1');
       document.head.appendChild(css);
     }
-    return loadScript('assets/vendor/xterm.js?v=63').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=63'));
+    return loadScript('assets/vendor/xterm.js?v=64').then(() => loadScript('assets/vendor/xterm-addon-fit.js?v=64'));
   }
   function termSize() {
     if (!termFit || !termBox) return { cols: 80, rows: 24 };
@@ -1071,6 +1073,8 @@ $(function () {
     if (termBox) termBox.reset();
     termStatus('Waiting for the agent…');
     api({ action: 'term_open', id: cfg.id, cols: String(size.cols), rows: String(size.rows), user: user, pw: bytesB64(pass), host: host, port: String(port) }).done(() => {
+      termMini = true;
+      paintTermLogin();
       focusTerm();
     }).fail(xhr => {
       termLive = false;
@@ -1134,6 +1138,25 @@ $(function () {
       $('#term-status').text('Could not load the terminal');
     });
   }
+  function termHasLogin() {
+    const user = ($('#term-user').val() || '').trim();
+    const host = ($('#term-host').val() || '').trim();
+    return user !== '' && host !== '' && ($('#term-pass').val() || '') !== '';
+  }
+  function paintTermLogin() {
+    const box = document.getElementById('term-login');
+    if (!box) return;
+    const mini = termMini && termHasLogin();
+    box.classList.toggle('mini', mini);
+    const form = document.getElementById('term-form');
+    const edit = document.getElementById('term-edit');
+    const who = document.getElementById('term-who');
+    const miniBox = document.getElementById('term-mini');
+    if (form) { if (mini) form.setAttribute('hidden', ''); else form.removeAttribute('hidden'); }
+    if (edit) { if (mini) edit.removeAttribute('hidden'); else edit.setAttribute('hidden', ''); }
+    if (miniBox) { if (mini) miniBox.removeAttribute('hidden'); else miniBox.setAttribute('hidden', ''); }
+    if (who) who.textContent = ($('#term-user').val() || '').trim() + '@' + ($('#term-host').val() || '').trim() + ':' + ($('#term-port').val() || '22');
+  }
   function fillTerm(s) {
     if (termFilled || !$('#term-user').length) return;
     const t = s.term_login;
@@ -1144,11 +1167,13 @@ $(function () {
       if (t.pw) {
         try { $('#term-pass').val(new TextDecoder().decode(b64Bytes(t.pw))); } catch (e) {}
       }
+      termMini = termHasLogin();
     } else {
       if (s.ip) $('#term-host').val(s.ip);
       if (!$('#term-port').val()) $('#term-port').val('22');
     }
     termFilled = true;
+    paintTermLogin();
   }
   function paintAgent(s) {
     const $v = $('#agent-ver');
@@ -1181,7 +1206,7 @@ $(function () {
         + '<button type="button" data-tab="agent" role="tab" aria-selected="false">Agent</button>'
         + '<button type="button" data-tab="manage" role="tab" aria-selected="false">Manage server</button></div>'
         + '<article class="glass pad part tabpane" id="pane-svc"><div class="tabhead"><h2>Services</h2><button class="btn" type="button" id="svc-manage">Manage</button></div><p class="svc-n">Running <b id="m-svc-n">0</b> · Failed <b id="m-fail">0</b></p><div class="svc" id="svc"></div><p class="muted" id="svc-empty"></p><div id="svc-pick"></div></article>'
-        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn termfull" type="button" id="term-full" aria-pressed="false">Full screen</button></div><div class="termbar"><input id="term-user" type="text" dir="ltr" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><input id="term-host" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" inputmode="numeric" dir="ltr" placeholder="Port" value="22"><button class="btn pri" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div><p class="muted" id="term-status"></p><div id="term-screen"></div><div class="termkeys" id="term-keys"><div class="termrow"><button type="button" data-k="esc">Esc</button><button type="button" data-k="tab">Tab</button><button type="button" data-k="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-k="alt" aria-pressed="false">Alt</button><button type="button" data-k="shift" aria-pressed="false">Shift</button><button type="button" data-k="intr">Ctrl+C</button><button type="button" data-k="bs" aria-label="Backspace">⌫</button><button type="button" data-k="enter">Enter</button></div><div class="termrow termnav"><div class="termpad"><button type="button" data-k="up" aria-label="Up">↑</button><button type="button" data-k="left" aria-label="Left">←</button><button type="button" data-k="down" aria-label="Down">↓</button><button type="button" data-k="right" aria-label="Right">→</button></div><button type="button" data-k="home">Home</button><button type="button" data-k="end">End</button><button type="button" data-k="pgup">PgUp</button><button type="button" data-k="pgdn">PgDn</button></div><div class="termrow termfn"><button type="button" data-k="f1">F1</button><button type="button" data-k="f2">F2</button><button type="button" data-k="f3">F3</button><button type="button" data-k="f4">F4</button><button type="button" data-k="f5">F5</button><button type="button" data-k="f6">F6</button><button type="button" data-k="f7">F7</button><button type="button" data-k="f8">F8</button><button type="button" data-k="f9">F9</button><button type="button" data-k="f10">F10</button><button type="button" data-k="f11">F11</button><button type="button" data-k="f12">F12</button></div></div></article>'
+        + '<article class="glass pad part tabpane" id="pane-term" hidden><div class="tabhead"><h2>Terminal</h2><button class="btn termfull" type="button" id="term-full" aria-pressed="false">Full screen</button></div><div class="termlogin" id="term-login"><div class="termmini" id="term-mini" hidden><span id="term-who"></span></div><div class="termbar" id="term-form"><input id="term-user" type="text" dir="ltr" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="User"><input id="term-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="Password"><input id="term-host" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP"><input id="term-port" type="number" min="1" max="65535" inputmode="numeric" dir="ltr" placeholder="Port" value="22"></div><div class="termactions"><button class="btn" type="button" id="term-edit" hidden>Edit</button><button class="btn pri" type="button" id="term-connect">Connect</button><button class="btn" type="button" id="term-close">Disconnect</button></div></div><p class="muted" id="term-status"></p><div id="term-screen"></div><div class="termkeys" id="term-keys"><button type="button" id="term-keys-toggle" aria-expanded="false" aria-controls="term-scroll">Keys</button><div class="termscroll" id="term-scroll" hidden><button type="button" data-k="esc">Esc</button><button type="button" data-k="tab">Tab</button><button type="button" data-k="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-k="alt" aria-pressed="false">Alt</button><button type="button" data-k="shift" aria-pressed="false">Shift</button><button type="button" data-k="intr">Ctrl+C</button><button type="button" data-k="bs" aria-label="Backspace">⌫</button><button type="button" data-k="enter">Enter</button><button type="button" data-k="up" aria-label="Up">↑</button><button type="button" data-k="down" aria-label="Down">↓</button><button type="button" data-k="left" aria-label="Left">←</button><button type="button" data-k="right" aria-label="Right">→</button><button type="button" data-k="home">Home</button><button type="button" data-k="end">End</button><button type="button" data-k="pgup">PgUp</button><button type="button" data-k="pgdn">PgDn</button><button type="button" data-k="f1">F1</button><button type="button" data-k="f2">F2</button><button type="button" data-k="f3">F3</button><button type="button" data-k="f4">F4</button><button type="button" data-k="f5">F5</button><button type="button" data-k="f6">F6</button><button type="button" data-k="f7">F7</button><button type="button" data-k="f8">F8</button><button type="button" data-k="f9">F9</button><button type="button" data-k="f10">F10</button><button type="button" data-k="f11">F11</button><button type="button" data-k="f12">F12</button></div></div></article>'
         + '<article class="glass pad part tabpane" id="pane-log" hidden><h2>Logs</h2><p class="partlead">Log files are read only when you open them.</p><div class="logbar"><input class="logpath" id="log-path" type="text" dir="ltr" placeholder="/var/log/syslog" autocomplete="off"><label class="loglines">Lines <input id="log-n" type="number" min="1" max="500" value="50"></label><button class="btn" type="button" id="log-open">Open</button><button class="btn" type="button" id="log-refresh">Refresh</button></div><p class="muted" id="log-status"></p><div class="logfiles" id="log-files"></div><div class="logpane" id="log-pane" hidden><div class="loghead"><b id="log-name"></b><span id="log-meta"></span><button class="btn" type="button" id="log-copy">Copy</button><button class="btn" type="button" id="log-close">Close</button></div><pre class="logview" id="log-view"></pre></div></article>'
         + '<article class="glass pad part tabpane" id="pane-agent" hidden><div class="uphead"><h2>Agent</h2><span class="agentver" id="agent-ver">—</span></div><p class="partlead">The agent sends live CPU, memory, disk, swap, network, load, uptime, and service state every 2 seconds. It updates itself when this panel has a newer agent.</p>'
         + '<span class="ops-k">Install</span><code class="sel" id="icmd"></code><button class="btn opsbtn" type="button" id="icopy">Copy</button>'
@@ -1192,22 +1217,65 @@ $(function () {
       $('#term-connect').on('click', () => { ensureTerm().then(() => connectTerm()); });
       $('#term-close').on('click', () => closeTerm());
       $('#term-full').on('click', () => termFull());
-      $('#term-keys').on('pointerdown', 'button', function (e) {
+      $('#term-edit').on('click', () => { termMini = false; paintTermLogin(); $('#term-user').trigger('focus'); });
+      $('#term-keys-toggle').on('pointerdown', function (e) {
         e.preventDefault();
-        const k = $(this).attr('data-k');
-        if (!k) return;
-        if (e.currentTarget.setPointerCapture) {
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
-        }
-        if (k === 'ctrl' || k === 'alt' || k === 'shift') {
-          termLatch[k] = !termLatch[k];
-          paintLatch();
-          focusTerm();
-          return;
-        }
-        termHoldStart(k);
+        const scroll = document.getElementById('term-scroll');
+        if (!scroll) return;
+        const open = scroll.hasAttribute('hidden');
+        if (open) scroll.removeAttribute('hidden');
+        else scroll.setAttribute('hidden', '');
+        $(this).toggleClass('on', open).attr('aria-expanded', open ? 'true' : 'false');
+        termLayoutSoon();
       });
-      $(document).on('pointerup pointercancel', termHoldStop);
+      $('#term-scroll').on('pointerdown', 'button[data-k]', function (e) {
+        termHoldStop();
+        termDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, k: $(this).attr('data-k'), moved: false, held: false };
+        const drag = termDrag;
+        termHoldWait = setTimeout(() => {
+          if (termDrag !== drag || drag.moved) return;
+          drag.held = true;
+          if (drag.k === 'ctrl' || drag.k === 'alt' || drag.k === 'shift') {
+            termLatch[drag.k] = !termLatch[drag.k];
+            paintLatch();
+            focusTerm();
+            return;
+          }
+          const seq = termSeq(drag.k);
+          clearLatch();
+          termSend(seq);
+          focusTerm();
+          if (drag.k === 'up' || drag.k === 'down' || drag.k === 'left' || drag.k === 'right' || drag.k === 'bs') {
+            termHoldTimer = setInterval(() => termSend(termSeq(drag.k)), 70);
+          }
+        }, 280);
+      });
+      $(document).on('pointermove', function (e) {
+        if (!termDrag || e.pointerId !== termDrag.id) return;
+        if (Math.abs(e.clientX - termDrag.x) > 8 || Math.abs(e.clientY - termDrag.y) > 8) {
+          termDrag.moved = true;
+          termHoldStop();
+        }
+      });
+      $(document).on('pointerup pointercancel', function (e) {
+        const drag = termDrag;
+        if (drag && (e.pointerId === drag.id || e.type === 'pointercancel')) {
+          if (!drag.moved && !drag.held && drag.k) {
+            if (drag.k === 'ctrl' || drag.k === 'alt' || drag.k === 'shift') {
+              termLatch[drag.k] = !termLatch[drag.k];
+              paintLatch();
+              focusTerm();
+            } else {
+              const seq = termSeq(drag.k);
+              clearLatch();
+              termSend(seq);
+              focusTerm();
+            }
+          }
+          termDrag = null;
+        }
+        termHoldStop();
+      });
       $('#term-screen').on('pointerdown', () => focusTerm());
       const openTypedLog = () => askLog('tail', $('#log-path').val());
       $('#log-open').on('click', openTypedLog);
