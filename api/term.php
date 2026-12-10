@@ -67,11 +67,13 @@ $pack = term_state_mutate($id, function (array $state) use ($d, $nonce, $now): a
     $state['beat'] = $now;
     if (!empty($d['got'])) {
         $state['pw'] = '';
+        $state['key'] = '';
     }
     if (!empty($d['dead'])) {
         $state['on'] = 0;
         $state['dead'] = 1;
         $state['pw'] = '';
+        $state['key'] = '';
     }
     $tack = (int) ($d['tack'] ?? 0);
     $inq = is_array($state['inq'] ?? null) ? $state['inq'] : [];
@@ -113,6 +115,7 @@ $pack = term_state_mutate($id, function (array $state) use ($d, $nonce, $now): a
         'iid' => $iid,
         'user' => (string) ($state['user'] ?? ''),
         'pw' => (string) ($state['pw'] ?? ''),
+        'key' => (string) ($state['key'] ?? ''),
         'host' => (string) ($state['host'] ?? ''),
         'port' => (int) ($state['port'] ?? 22),
     ]];
@@ -134,9 +137,10 @@ $reply = [
 if (($pack['in'] ?? '') !== '') {
     $reply['in'] = $pack['in'];
 }
-if (($pack['user'] ?? '') !== '' && ($pack['pw'] ?? '') !== '' && ($pack['host'] ?? '') !== '') {
+if (($pack['user'] ?? '') !== '' && ($pack['host'] ?? '') !== '' && (($pack['pw'] ?? '') !== '' || ($pack['key'] ?? '') !== '')) {
     $reply['user'] = $pack['user'];
-    $reply['pw'] = $pack['pw'];
+    $reply['pw'] = (string) ($pack['pw'] ?? '');
+    $reply['key'] = (string) ($pack['key'] ?? '');
     $reply['host'] = $pack['host'];
     $reply['port'] = (int) ($pack['port'] ?? 22);
 }

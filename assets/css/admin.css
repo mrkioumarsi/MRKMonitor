@@ -314,21 +314,28 @@ html[data-theme=dark] canvas.trend { border: 0 }
 .termidle { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px }
 .termidle-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px }
 .termidle-btns .btn { margin: 0 }
-.termhost { width: min(420px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--bd); border-radius: 16px; background: var(--card) }
-.termhost input { width: 100%; min-width: 0; height: 42px; margin: 0 }
-.termhost input:focus { outline-offset: 0 }
-#term-user, #term-pass, #term-done { grid-column: 1 / -1 }
+.termhost { width: min(520px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent }
+.termhost input, .termhost textarea { width: 100%; min-width: 0; margin: 0; font: inherit }
+.termhost input { height: 42px }
+.termhost textarea { min-height: 84px; resize: vertical }
+.termhost input:focus, .termhost textarea:focus { outline-offset: 0 }
+.termpair { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch }
+#term-user, #term-connect, #term-done { grid-column: 1 / -1 }
 .termhost .btn { height: 42px; margin: 0 }
 .termfull { display: none }
 #pane-term { min-width: 0; max-width: 100%; overflow: hidden }
-#term-screen { height: min(560px, 62vh); width: 100%; margin: 0; padding: 0; border: 1px solid var(--bd); border-radius: 16px; overflow: hidden; background: transparent; box-sizing: border-box }
+#term-screen { height: min(560px, 62vh); width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: transparent; box-sizing: border-box }
 #term-screen .xterm { height: 100% }
 #term-screen .xterm-helper-textarea { position: absolute !important; left: 0 !important; top: 0 !important; width: 1px !important; height: 1px !important; opacity: 0 !important; z-index: 1 !important; font-size: 16px !important; color: transparent !important; background: transparent !important; caret-color: transparent; transform: none !important }
 #term-status { margin: 0; text-align: center }
 #term-status:empty { display: none }
-.termkeys { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 6px; margin-top: 8px; min-width: 0 }
-.termkeys button { height: 36px; margin: 0; padding: 0 6px; border: 1px solid var(--bd); border-radius: 10px; background: var(--card); color: var(--tx); font: inherit; font-size: .75rem; font-weight: 700; line-height: 1; touch-action: manipulation; cursor: pointer }
-.termkeys button.on { background: var(--ac); border-color: transparent; color: #fff }
+.termkeys { display: flex; align-items: center; gap: 6px; margin-top: 8px; min-width: 0 }
+#term-keys-toggle { flex: none; height: 36px; margin: 0; padding: 0 12px; border: 0; border-radius: 0; background: var(--card); color: var(--tx); font: inherit; font-size: .75rem; font-weight: 700; line-height: 1; cursor: pointer }
+#term-keys-toggle.on { background: var(--ac); color: #fff }
+.termscroll { display: flex; flex: 1; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-x }
+.termscroll::-webkit-scrollbar { display: none; height: 0 }
+.termscroll button { flex: 0 0 auto; height: 36px; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: var(--card); color: var(--tx); font: inherit; font-size: .75rem; font-weight: 700; line-height: 1; touch-action: pan-x; cursor: pointer }
+.termscroll button.on { background: var(--ac); color: #fff }
 html.term-locked, html.term-locked body { overflow: hidden; height: 100% }
 #pane-term.term-full { position: fixed; z-index: 90; left: 0; right: 0; display: flex; flex-direction: column; margin: 0; max-width: none; border-radius: 0; overflow: hidden; background: var(--bg1); padding: calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom)) }
 #pane-term.term-full #term-screen { flex: 1 1 auto; height: auto; min-height: 0 }

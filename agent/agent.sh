@@ -5,7 +5,7 @@ export LC_ALL=C
 BASE="${BASE%/}"
 URL="$BASE/api/ingest.php"
 INTERVAL=2
-AGENT_VER=1.1.56
+AGENT_VER=1.1.60
 STATE=/var/lib/mrkmonitor/state
 mkdir -p /var/lib/mrkmonitor 2>/dev/null || true
 
@@ -182,29 +182,48 @@ if pid == 0:
         host = lines[2].strip() if len(lines) > 2 else ""
         port = lines[3].strip() if len(lines) > 3 else "22"
         ssh = "/usr/bin/ssh" if os.path.exists("/usr/bin/ssh") else "/bin/ssh"
-        pw = base64.b64decode(lines[1].strip()).decode("utf-8", "replace")
-        ask = "/var/lib/mrkmonitor/sshask.sh"
-        with open(ask, "w") as fh:
-            fh.write("#!/bin/sh\nprintf '%s\\n' \"$MRK_SSH_PW\"\n")
-        os.chmod(ask, 0o700)
+        pw = ""
+        if len(lines) > 1 and lines[1].strip():
+            pw = base64.b64decode(lines[1].strip()).decode("utf-8", "replace")
+        key_path = "/var/lib/mrkmonitor/sshkey"
+        has_key = False
+        if len(lines) > 4 and lines[4].strip():
+            raw = base64.b64decode(lines[4].strip())
+            raw = raw.replace(b"\r\n", b"\n")
+            if not raw.endswith(b"\n"):
+                raw += b"\n"
+            with open(key_path, "wb") as fh:
+                fh.write(raw)
+            os.chmod(key_path, 0o600)
+            has_key = True
         os.environ["TERM"] = "xterm-256color"
-        os.environ["MRK_SSH_PW"] = pw
-        os.environ["SSH_ASKPASS"] = ask
-        os.environ["SSH_ASKPASS_REQUIRE"] = "force"
-        os.environ["DISPLAY"] = "mrk:0"
-        os.execv(ssh, [
+        cmd = [
             ssh, "-tt",
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "UserKnownHostsFile=/var/lib/mrkmonitor/known_hosts",
-            "-o", "PreferredAuthentications=password,keyboard-interactive",
-            "-o", "PubkeyAuthentication=no",
             "-o", "IdentitiesOnly=yes",
-            "-o", "IdentityFile=/dev/null",
             "-o", "NumberOfPasswordPrompts=1",
             "-o", "ConnectTimeout=12",
             "-p", port,
-            user + "@" + host,
-        ])
+        ]
+        if has_key:
+            cmd += ["-o", "IdentityFile=" + key_path, "-o", "PubkeyAuthentication=yes"]
+        else:
+            cmd += ["-o", "PubkeyAuthentication=no", "-o", "IdentityFile=/dev/null"]
+        if pw:
+            ask = "/var/lib/mrkmonitor/sshask.sh"
+            with open(ask, "w") as fh:
+                fh.write("#!/bin/sh\nprintf '%s\\n' \"$MRK_SSH_PW\"\n")
+            os.chmod(ask, 0o700)
+            os.environ["MRK_SSH_PW"] = pw
+            os.environ["SSH_ASKPASS"] = ask
+            os.environ["SSH_ASKPASS_REQUIRE"] = "force"
+            os.environ["DISPLAY"] = "mrk:0"
+            cmd += ["-o", "PreferredAuthentications=" + ("publickey,password,keyboard-interactive" if has_key else "password,keyboard-interactive")]
+        else:
+            cmd += ["-o", "PreferredAuthentications=publickey"]
+        cmd.append(user + "@" + host)
+        os.execv(ssh, cmd)
     except SystemExit:
         raise
     except Exception as exc:
@@ -316,14 +335,17 @@ term_live() {
       host=${host%%\"*}
       port=${raw#*\"port\":}
       port=${port%%[^0-9]*}
-      if [ -n "$user" ] && [ -n "$pw" ] && [ -n "$host" ] && [ -n "$port" ]; then
+      key=${raw#*\"key\":\"}
+      if [ "$key" != "$raw" ]; then key=${key%%\"*}; else key=""; fi
+      if [ -n "$user" ] && [ -n "$host" ] && [ -n "$port" ] && { [ -n "$pw" ] || [ -n "$key" ]; }; then
         umask 077
         printf '%s\n' "$user" > /var/lib/mrkmonitor/term.auth
         printf '%s\n' "$pw" >> /var/lib/mrkmonitor/term.auth
         printf '%s\n' "$host" >> /var/lib/mrkmonitor/term.auth
         printf '%s\n' "$port" >> /var/lib/mrkmonitor/term.auth
+        printf '%s\n' "$key" >> /var/lib/mrkmonitor/term.auth
         chmod 600 /var/lib/mrkmonitor/term.auth
-        unset pw
+        unset pw key
         break
       fi
     fi

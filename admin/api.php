@@ -439,6 +439,41 @@ if ($a === 'log') {
     out(['ok' => 1, 'id' => $jobId]);
 }
 
+if ($a === 'term_save') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $st = $db->prepare('SELECT id FROM servers WHERE id = ?');
+    $st->execute([$id]);
+    if (!$st->fetch()) {
+        out(['error' => 'Not found'], 404);
+    }
+    $user = (string) ($_POST['user'] ?? '');
+    $host = (string) ($_POST['host'] ?? '');
+    $port = (int) ($_POST['port'] ?? 22);
+    $pwRaw = (string) ($_POST['pw'] ?? '');
+    $pw = $pwRaw === '' ? '' : base64_decode($pwRaw, true);
+    $keyRaw = (string) ($_POST['key'] ?? '');
+    $key = $keyRaw === '' ? '' : base64_decode($keyRaw, true);
+    if (!is_string($pw)) {
+        $pw = '';
+    }
+    if (!is_string($key)) {
+        $key = '';
+    }
+    $key = trim(str_replace("\r\n", "\n", $key));
+    if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !preg_match('/^[A-Za-z0-9._:-]{1,190}$/', $host) || $port < 1 || $port > 65535 || ($pw === '' && $key === '') || strlen($pw) > 200 || strlen($key) > 20000 || ($key !== '' && !preg_match('/BEGIN [A-Z0-9 ]*PRIVATE KEY/', $key))) {
+        out(['error' => 'Enter the user, a password or SSH key, the IP, and the port'], 400);
+    }
+    $saved = json_encode([
+        'user' => $user,
+        'host' => $host,
+        'port' => $port,
+        'pw' => $pw === '' ? '' : base64_encode($pw),
+        'key' => $key === '' ? '' : base64_encode($key),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $db->prepare('UPDATE servers SET term_login = ? WHERE id = ?')->execute([$saved, $id]);
+    out(['ok' => 1]);
+}
+
 if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'term_size' || $a === 'term_poll') {
     $id = (int) ($_POST['id'] ?? 0);
     $st = $db->prepare('SELECT id FROM servers WHERE id = ?');
@@ -456,18 +491,29 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
         $user = (string) ($_POST['user'] ?? '');
         $host = (string) ($_POST['host'] ?? '');
         $port = (int) ($_POST['port'] ?? 22);
-        $pw = base64_decode((string) ($_POST['pw'] ?? ''), true);
-        if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !preg_match('/^[A-Za-z0-9._:-]{1,190}$/', $host) || $port < 1 || $port > 65535 || !is_string($pw) || $pw === '' || strlen($pw) > 200) {
-            out(['error' => 'Enter the user, password, IP, and port'], 400);
+        $pwRaw = (string) ($_POST['pw'] ?? '');
+        $pw = $pwRaw === '' ? '' : base64_decode($pwRaw, true);
+        $keyRaw = (string) ($_POST['key'] ?? '');
+        $key = $keyRaw === '' ? '' : base64_decode($keyRaw, true);
+        if (!is_string($pw)) {
+            $pw = '';
+        }
+        if (!is_string($key)) {
+            $key = '';
+        }
+        $key = trim(str_replace("\r\n", "\n", $key));
+        if (!preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !preg_match('/^[A-Za-z0-9._:-]{1,190}$/', $host) || $port < 1 || $port > 65535 || ($pw === '' && $key === '') || strlen($pw) > 200 || strlen($key) > 20000 || ($key !== '' && !preg_match('/BEGIN [A-Z0-9 ]*PRIVATE KEY/', $key))) {
+            out(['error' => 'Enter the user, a password or SSH key, the IP, and the port'], 400);
         }
         $saved = json_encode([
             'user' => $user,
             'host' => $host,
             'port' => $port,
-            'pw' => base64_encode($pw),
+            'pw' => $pw === '' ? '' : base64_encode($pw),
+            'key' => $key === '' ? '' : base64_encode($key),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $db->prepare('UPDATE servers SET term_login = ? WHERE id = ?')->execute([$saved, $id]);
-        term_state_mutate($id, function (array $state) use ($cols, $rows, $user, $pw, $host, $port): array {
+        term_state_mutate($id, function (array $state) use ($cols, $rows, $user, $pw, $key, $host, $port): array {
             $state['on'] = 1;
             $state['dead'] = 0;
             $state['beat'] = 0;
@@ -478,7 +524,8 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
             $state['user'] = $user;
             $state['host'] = $host;
             $state['port'] = $port;
-            $state['pw'] = base64_encode($pw);
+            $state['pw'] = $pw === '' ? '' : base64_encode($pw);
+            $state['key'] = $key === '' ? '' : base64_encode($key);
             return ['state' => $state, 'extra' => []];
         });
         out(['ok' => 1]);
@@ -488,6 +535,7 @@ if ($a === 'term_open' || $a === 'term_close' || $a === 'term_in' || $a === 'ter
             $state['on'] = 0;
             $state['inq'] = [];
             $state['pw'] = '';
+            $state['key'] = '';
             return ['state' => $state, 'extra' => []];
         });
         out(['ok' => 1]);
